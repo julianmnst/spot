@@ -64,17 +64,33 @@ Vim + arrows, both always work.
 | `n` `p` | Next / previous track |
 | `/` | Search |
 | `+` `-` | Volume |
+| `,` `.` | Seek -10s / +10s |
+| `s` `r` | Shuffle / repeat |
+| `f` | Like / unlike current track |
+| `a` | Add selected track to queue |
+| `1` `2` `3` `4` `0` | Library / Tracks / Lyrics / Queue / Now playing (shown alone if it does not fit) |
+| `Backspace` `Esc` | Back |
 | `q` | Quit |
-
-(More bindings to be defined with each feature.)
+| `SUPER+M` | Open spot, or close it if open (`spot-toggle` in dotfiles) |
 
 ## Features — v1
 
-- [ ] Search (tracks, albums, artists, playlists)
-- [ ] Library (playlists, Liked Songs, albums, artists)
-- [ ] Queue (view, add track to queue)
-- [ ] Like current track
-- [ ] Lyrics (synced when available)
+- [x] Search (tracks, albums, artists, playlists)
+- [x] Library (playlists, Liked Songs, albums, artists)
+- [x] Queue (view, add track to queue)
+- [x] Like current track
+- [x] Lyrics (synced when available)
+
+Spotify API limits found (dev-mode app): track lists of playlists you do not own
+are not available (they can still be played); liking uses `/me/library`.
+
+## Install
+
+```
+git clone git@github.com:matiasafur/spot.git ~/projects/spot
+cd ~/projects/spot && python3 -m venv .venv && .venv/bin/pip install -e .
+ln -sf ~/projects/spot/.venv/bin/spot ~/.local/bin/spot
+```
 
 ## Quit
 

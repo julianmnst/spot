@@ -6,134 +6,57 @@ import signal
 
 import httpx
 from rich.text import Text
-from textual import work
+from textual import on, work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.widget import Widget
-from textual.widgets import Static
+from textual.containers import Horizontal, Vertical
+from textual.widgets import DataTable, Input, OptionList, Static
 
-from spot import backend, cover, theme
+from spot import backend, cover, lyrics, theme
 from spot.api import Api, SpotifyError
 from spot.config import PID_FILE
-from spot.mpris import Mpris, State
+from spot.mpris import Mpris
+from spot.nowplaying import NowPlaying
+from spot.panes import (Item, Items, Library, Lyrics, Queue, album_item, artist_item,
+                        playlist_item, track_item)
 
+NARROW, WIDE = 80, 140
 
-def fmt_time(s: float) -> str:
-    s = int(s)
-    return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
-
-
-def progress_bar(width: int, frac: float, fill: str, empty: str) -> Text:
-    width = max(width, 1)
-    done = int(round(width * max(0.0, min(frac, 1.0))))
-    t = Text(no_wrap=True)
-    t.append("━" * done, fill)
-    t.append("─" * (width - done), empty)
-    return t
-
-
-class NowPlaying(Widget):
-    """Classic MP3-player panel: cover, track info, status, position, progress."""
-
-    DEFAULT_CSS = """
-    NowPlaying { height: 1fr; padding: 1 2; }
-    """
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.state = State()
-        self.image = None
-        self.year = ""
-        self.position_text = ""
-        self.liked = False
-        self.pal = theme.load()
-
-    def c(self, key: str) -> str:
-        return "#" + self.pal[key]
-
-    def info_lines(self, width: int) -> list[Text]:
-        s = self.state
-        c = self.c
-        if not s.available:
-            return [Text("Starting Spotify…", style=c("muted"))]
-        if not s.title:
-            return [Text("Nothing playing", style=f"bold {c('fg')}"),
-                    Text("Press / to search", style=c("muted"))]
-
-        def line(text: str, style: str) -> Text:
-            t = Text(text, style=style, no_wrap=True, overflow="ellipsis")
-            t.truncate(width, overflow="ellipsis")
-            return t
-
-        title = line(s.title, f"bold {c('fg')}")
-        if self.liked:
-            title.append(" ♥", c("red"))
-        album = s.album + (f" · {self.year}" if self.year else "")
-
-        status = Text(no_wrap=True)
-        status.append("▶ PLAYING" if s.playing else "‖ PAUSED", f"bold {c('green') if s.playing else c('yellow')}")
-        status.append("   ")
-        status.append("⇄", c("green") if s.shuffle else c("inactive"))
-        status.append(" ")
-        status.append("↻1" if s.loop == "Track" else "↻", c("green") if s.loop != "None" else c("inactive"))
-        status.append(f"   vol {round(s.volume * 100)}", c("muted"))
-
-        pos = line(self.position_text, c("a2"))
-
-        times = f" {fmt_time(s.position)} / {fmt_time(s.length)}"
-        bar = progress_bar(width - len(times), s.position / s.length if s.length else 0, c("a1"), c("inactive"))
-        bar.append(times, c("muted"))
-
-        return [title, line(", ".join(s.artists), c("a1")), line(album, c("muted")), Text(""),
-                status, pos, Text(""), bar]
-
-    def render(self) -> Text:
-        w, h = self.content_size.width, self.content_size.height
-        if w < 4 or h < 2:
-            return Text("")
-        out = Text(no_wrap=True, overflow="crop")
-        info_h = 8
-        side = w >= 2 * h + 20          # wide and short: cover on the left
-        if side:
-            size = min(h * 2, w // 2)
-            art = cover.render(self.image, size, h, self.c("inactive")).split("\n")
-            info_w = w - size - 3
-            info = self.info_lines(info_w)
-            top_pad = max(0, (len(art) - len(info)) // 2)
-            for i in range(max(len(art), len(info) + top_pad)):
-                out.append_text(art[i] if i < len(art) else Text(" " * size))
-                out.append("   ")
-                j = i - top_pad
-                if 0 <= j < len(info):
-                    out.append_text(info[j])
-                out.append("\n")
-        else:
-            rows = max(0, h - info_h - 1)
-            if rows >= 3:
-                size = min(w, rows * 2)
-                pad = " " * ((w - size) // 2)
-                for row in cover.render(self.image, size, rows, self.c("inactive")).split("\n"):
-                    out.append(pad)
-                    out.append_text(row)
-                    out.append("\n")
-                out.append("\n")
-            for t in self.info_lines(w):
-                out.append_text(t)
-                out.append("\n")
-        out.rstrip()
-        return out
+# pane id -> (number key, border title)
+PANES = {
+    "library": ("1", "Library"),
+    "items": ("2", "Tracks"),
+    "lyrics": ("3", "Lyrics"),
+    "queue": ("4", "Queue"),
+    "nowplaying": ("0", "spot"),
+}
 
 
 class KeyHints(Static):
-    DEFAULT_CSS = """
-    KeyHints { height: 1; padding: 0 2; color: $text-muted; }
-    """
+    DEFAULT_CSS = "KeyHints { height: 1; padding: 0 1; color: $muted; }"
 
 
 class SpotApp(App):
     CSS = """
     Screen { background: $background; }
-    #main { border: solid $inactive; border-title-color: $primary; border-title-style: bold; height: 1fr; }
+    #panes { height: 1fr; }
+    #panes > *, #side > * {
+        border: solid $inactive; border-title-color: $muted; border-title-style: bold;
+        background: $background; height: 1fr;
+    }
+    #panes > *:focus-within, #side > *:focus-within, #panes > *:focus { border: solid $primary; border-title-color: $primary; }
+    #side { border: none; padding: 0; }
+    #library { width: 28; }
+    #side { width: 38; }
+    #search { dock: top; display: none; border: solid $primary; background: $background; height: 3; }
+    #search.visible { display: block; }
+    DataTable { scrollbar-size-vertical: 1; scrollbar-size-horizontal: 0; overflow-x: hidden; }
+    DataTable > .datatable--header { background: $background; color: $muted; text-style: bold; }
+    DataTable > .datatable--cursor { background: $selection; color: $foreground; text-style: bold; }
+    DataTable:blur > .datatable--cursor { background: $panel; }
+    OptionList { scrollbar-size-vertical: 1; }
+    OptionList > .option-list--option-highlighted { background: $selection; color: $foreground; text-style: bold; }
+    OptionList:blur > .option-list--option-highlighted { background: $panel; }
     """
 
     BINDINGS = [
@@ -142,11 +65,19 @@ class SpotApp(App):
         Binding("p", "previous", "prev"),
         Binding("plus,equals_sign", "volume(5)", "vol+"),
         Binding("minus", "volume(-5)", "vol-"),
-        Binding("period", "seek(10)", "+10s", show=False),
-        Binding("comma", "seek(-10)", "-10s", show=False),
+        Binding("period", "seek(10)", "+10s"),
+        Binding("comma", "seek(-10)", "-10s"),
         Binding("s", "shuffle", "shuffle"),
         Binding("r", "repeat", "repeat"),
         Binding("f", "like", "like"),
+        Binding("slash", "search", "search"),
+        Binding("0", "pane('nowplaying')", show=False),
+        Binding("1", "pane('library')", show=False),
+        Binding("2", "pane('items')", show=False),
+        Binding("3", "pane('lyrics')", show=False),
+        Binding("4", "pane('queue')", show=False),
+        Binding("tab,l", "cycle(1)", show=False),
+        Binding("shift+tab,h", "cycle(-1)", show=False),
         Binding("q", "quit_spot", "quit"),
     ]
 
@@ -157,6 +88,11 @@ class SpotApp(App):
         self.http = httpx.AsyncClient()
         self.started_backend = False
         self.current_track = ""
+        self.me_id = ""
+        self.solo: str | None = None          # pane shown alone (when it does not fit)
+        self.view: dict = {}                  # what Items shows
+        self.history: list[dict] = []         # previous views, for back
+        self.play_context: dict = {}          # {"name", "uris"} of what spot started
         self.theme_mtime = theme.mtime()
         self.register_theme(theme.to_textual(theme.load()))
         self.theme = "spot"
@@ -165,34 +101,121 @@ class SpotApp(App):
         c = theme.load()
         return {"muted": "#" + c["muted"], "inactive": "#" + c["inactive"], "selection": "#" + c["sel"]}
 
+    # ── Layout ─────────────────────────────────────────────────
     def compose(self) -> ComposeResult:
-        np = NowPlaying()
-        np.id = "main"
-        np.border_title = "spot"
-        yield np
+        yield Input(placeholder="Search Spotify…", id="search")
+        with Horizontal(id="panes"):
+            yield Library(id="library")
+            yield NowPlaying(id="nowplaying")
+            yield Items(id="items")
+            with Vertical(id="side"):
+                yield Lyrics(id="lyrics")
+                yield Queue(id="queue")
         yield KeyHints(self.hints())
 
     def hints(self) -> Text:
         t = Text()
-        for key, label in [("space", "play/pause"), ("n/p", "next/prev"), ("+/-", "volume"),
-                           ("s", "shuffle"), ("r", "repeat"), ("f", "like"), ("q", "quit")]:
+        for key, label in [("space", "play"), ("n/p", "next/prev"), ("/", "search"), ("1-4", "panes"),
+                           ("a", "queue"), ("f", "like"), ("s/r", "shuffle/repeat"), ("q", "quit")]:
             t.append(key, "bold")
-            t.append(f" {label}   ")
+            t.append(f" {label}  ")
         return t
 
-    @property
-    def np(self) -> NowPlaying:
-        return self.query_one(NowPlaying)
-
-    # ── Startup ────────────────────────────────────────────────
-    async def on_mount(self) -> None:
+    def on_mount(self) -> None:
+        for pid, (key, title) in PANES.items():
+            self.query_one(f"#{pid}").border_title = title if pid == "nowplaying" else f"[{key}] {title}"
         self.apply_theme()
+        self.apply_layout()
         loop = asyncio.get_running_loop()
         for sig in (signal.SIGTERM, signal.SIGHUP):
             loop.add_signal_handler(sig, lambda: self.call_later(self.action_quit_spot))
         self.set_interval(2, self.watch_theme_file)
-        self.set_interval(0.5, self.np.refresh)
+        self.set_interval(0.5, self.tick)
         self.startup()
+        self.load_library()
+
+    def on_resize(self, event) -> None:
+        self.apply_layout(event.size.width)
+
+    def visible_panes(self, width: int | None = None) -> list[str]:
+        if self.solo:
+            return [self.solo]
+        w = width if width is not None else self.size.width
+        if w < NARROW:
+            return ["nowplaying"]
+        if w <= WIDE:
+            return ["nowplaying", "items"]
+        return ["library", "nowplaying", "items", "lyrics", "queue"]
+
+    def apply_layout(self, width: int | None = None) -> None:
+        if width is not None:
+            self._width = width
+        vis = self.visible_panes(getattr(self, "_width", None))
+        for pid in PANES:
+            self.query_one(f"#{pid}").display = pid in vis
+        self.query_one("#side").display = "lyrics" in vis or "queue" in vis
+        side = self.query_one("#side")
+        np, items = self.query_one("#nowplaying"), self.query_one("#items")
+        if self.solo in ("lyrics", "queue"):
+            side.styles.width = "1fr"
+        else:
+            side.styles.width = 38
+        if len(vis) > 1:
+            np.styles.width = "1fr"
+            items.styles.width = "1.3fr"
+        else:
+            np.styles.width = items.styles.width = "1fr"
+        if self.focused is None or not self._is_visible(self.focused, vis):
+            self.focus_pane("items" if "items" in vis and not self.solo else vis[0])
+
+    def _is_visible(self, widget, vis: list[str] | None = None) -> bool:
+        for pid in vis or self.visible_panes():
+            pane = self.query_one(f"#{pid}")
+            if widget is pane or pane in widget.ancestors:
+                return True
+        return False
+
+    def focus_pane(self, pid: str) -> None:
+        self.query_one(f"#{pid}").focus()
+
+    def action_pane(self, pid: str) -> None:
+        if pid in self.visible_panes() and not self.solo:
+            self.focus_pane(pid)
+            return
+        if pid == "nowplaying" or (self.solo == pid):
+            self.solo = None
+        else:
+            self.solo = pid
+        self.apply_layout()
+        self.focus_pane(pid if self.solo or pid in self.visible_panes() else self.visible_panes()[0])
+        if pid == "queue":
+            self.refresh_queue()
+
+    def action_cycle(self, step: int) -> None:
+        vis = self.visible_panes()
+        cur = next((p for p in vis if self.focused and (self.focused.id == p or self.query_one(f"#{p}") in self.focused.ancestors)), vis[0])
+        self.focus_pane(vis[(vis.index(cur) + step) % len(vis)])
+
+    # ── Theme ──────────────────────────────────────────────────
+    def apply_theme(self) -> None:
+        colors = theme.load()
+        self.np.pal = colors
+        self.query_one(Lyrics).accent = "#" + colors["a1"]
+        self.register_theme(theme.to_textual(colors))
+        self.theme = "spot"
+        self.refresh_css()
+        self.np.refresh()
+
+    def watch_theme_file(self) -> None:
+        m = theme.mtime()
+        if m != self.theme_mtime:
+            self.theme_mtime = m
+            self.apply_theme()
+
+    # ── Startup / polling ──────────────────────────────────────
+    @property
+    def np(self) -> NowPlaying:
+        return self.query_one(NowPlaying)
 
     @work(exclusive=True, group="startup")
     async def startup(self) -> None:
@@ -224,7 +247,15 @@ class SpotApp(App):
         self.np.state = state
         if state.track_id and state.track_id != self.current_track:
             self.current_track = state.track_id
+            uri = f"spotify:track:{state.track_id}"
+            self.query_one(Items).mark_playing(uri)
             self.load_track(state.track_id, state.art_url)
+            self.load_lyrics(state.title, ", ".join(state.artists), state.album, state.length)
+            self.refresh_queue()
+
+    def tick(self) -> None:
+        self.np.refresh()
+        self.query_one(Lyrics).update_position(self.np.state.position)
 
     @work(exclusive=True, group="track")
     async def load_track(self, track_id: str, art_url: str) -> None:
@@ -236,29 +267,182 @@ class SpotApp(App):
             t = await self.api.track(track_id)
             album = t.get("album", {})
             np.year = (album.get("release_date") or "")[:4]
-            total = album.get("total_tracks")
-            if total:
-                np.position_text = f"Track {t.get('track_number', '?')}/{total}"
+            uris = self.play_context.get("uris", [])
+            if t.get("uri") in uris:
+                np.position_text = f"Track {uris.index(t['uri']) + 1}/{len(uris)} · {self.play_context['name']}"
+            elif album.get("total_tracks"):
+                np.position_text = f"Track {t.get('track_number', '?')}/{album['total_tracks']}"
             np.liked = await self.api.is_liked(t["uri"])
-        except (SpotifyError, KeyError, httpx.HTTPError):
+        except (SpotifyError, KeyError, ValueError, httpx.HTTPError):
             pass
         np.refresh()
 
-    # ── Theme ──────────────────────────────────────────────────
-    def apply_theme(self) -> None:
-        colors = theme.load()
-        self.np.pal = colors
-        self.register_theme(theme.to_textual(colors))
-        self.theme = "spot"
-        self.np.refresh()
+    @work(exclusive=True, group="lyrics")
+    async def load_lyrics(self, title: str, artist: str, album: str, length: float) -> None:
+        pane = self.query_one(Lyrics)
+        pane.set_lyrics([], "", "Loading lyrics…")
+        synced, plain = await lyrics.fetch(self.http, title, artist, album, length)
+        pane.set_lyrics(synced, plain)
 
-    def watch_theme_file(self) -> None:
-        m = theme.mtime()
-        if m != self.theme_mtime:
-            self.theme_mtime = m
-            self.apply_theme()
+    @work(exclusive=True, group="queue")
+    async def refresh_queue(self) -> None:
+        try:
+            self.query_one(Queue).set_queue(await self.api.queue())
+        except SpotifyError:
+            pass
 
-    # ── Actions ────────────────────────────────────────────────
+    # ── Library and views ──────────────────────────────────────
+    @work(exclusive=True, group="library")
+    async def load_library(self) -> None:
+        try:
+            me = await self.api.me()
+            self.me_id = me.get("id", "")
+            playlists = [playlist_item(p) for p in await self.api.my_playlists() if p]
+            albums = [album_item(a) for a in await self.api.my_albums()]
+            artists = [artist_item(a) for a in await self.api.my_artists()]
+        except SpotifyError as e:
+            self.notify(f"Could not load your library: {e}", severity="error")
+            return
+        self.query_one(Library).set_library(playlists, albums, artists)
+        if not self.view:
+            self.open_item(Item("liked", "Liked Songs", uri="liked"), push=False, focus=False)
+
+    def show_view(self, view: dict, focus: bool = True) -> None:
+        self.view = view
+        items = self.query_one(Items)
+        items.border_title = f"[2] {view['title']}"
+        items.set_items(view["items"])
+        items.mark_playing(f"spotify:track:{self.current_track}")
+        if focus:
+            if "items" not in self.visible_panes():
+                self.action_pane("items")
+            else:
+                items.focus()
+
+    @work(exclusive=True, group="view")
+    async def open_item(self, item: Item, push: bool = True, focus: bool = True) -> None:
+        try:
+            if item.kind == "liked":
+                tracks = await self.api.liked_tracks()
+                view = {"title": "Liked Songs", "items": [track_item(t) for t in tracks if t],
+                        "context": f"spotify:user:{self.me_id}:collection"}
+            elif item.kind == "album":
+                album = item.data
+                tracks = await self.api.album_tracks(item.id)
+                for t in tracks:
+                    t.setdefault("album", album)
+                view = {"title": f"{item.name} · {item.sub}", "items": [track_item(t) for t in tracks],
+                        "context": item.uri}
+            elif item.kind == "playlist":
+                try:
+                    tracks = await self.api.playlist_items(item.id)
+                    items = [track_item(t) for t in tracks if t.get("type", "track") == "track"]
+                except SpotifyError:
+                    items = [Item("info", "Track list not available (Spotify only shares it for your own playlists)",
+                                  "Enter plays the playlist", uri=item.uri)]
+                view = {"title": item.name, "items": items, "context": item.uri}
+            elif item.kind == "artist":
+                top = await self.api.artist_top_tracks(item.id)
+                albums = await self.api.artist_albums(item.id)
+                view = {"title": item.name, "items": [track_item(t) for t in top] + [album_item(a) for a in albums],
+                        "context": None}
+            else:
+                return
+        except SpotifyError as e:
+            self.notify(str(e), severity="error")
+            return
+        if push and self.view:
+            self.history.append(self.view)
+        self.show_view(view, focus)
+
+    @on(OptionList.OptionSelected, "#library")
+    def library_selected(self, event: OptionList.OptionSelected) -> None:
+        item = self.query_one(Library).items.get(event.option.id or "")
+        if item:
+            self.history.clear()
+            self.open_item(item, push=False)
+
+    @on(DataTable.RowSelected, "#items")
+    async def item_selected(self, event: DataTable.RowSelected) -> None:
+        item = self.query_one(Items).selected_item()
+        if not item:
+            return
+        if item.kind == "track":
+            await self.play_track(item)
+        elif item.kind == "info" and item.uri:
+            await self.play(context_uri=item.uri, name=self.view.get("title", ""))
+        else:
+            self.open_item(item)
+
+    async def play_track(self, item: Item) -> None:
+        tracks = [i for i in self.view.get("items", []) if i.kind == "track"]
+        ctx = self.view.get("context")
+        name = self.view.get("title", "")
+        if ctx:
+            await self.play(context_uri=ctx, offset_uri=item.uri, name=name, listed=[t.uri for t in tracks])
+        elif self.view.get("search"):
+            album = item.data.get("album") or {}
+            await self.play(context_uri=album.get("uri"), offset_uri=item.uri, name=album.get("name", ""))
+        else:
+            await self.play(uris=[t.uri for t in tracks], offset_uri=item.uri, name=name)
+
+    async def play(self, context_uri: str | None = None, uris: list[str] | None = None,
+                   offset_uri: str | None = None, name: str = "", listed: list[str] | None = None) -> None:
+        self.play_context = {"name": name, "uris": listed if listed is not None else (uris or [])}
+        try:
+            await self.api.play(context_uri=context_uri, uris=uris, offset_uri=offset_uri)
+        except SpotifyError as e:
+            self.notify(f"Could not play: {e}", severity="error")
+            return
+        self.current_track = ""      # force reload of track info with the new context
+        await asyncio.sleep(0.6)
+        await self.poll()
+
+    def action_back(self) -> None:
+        if self.history:
+            self.show_view(self.history.pop())
+        elif self.solo:
+            self.solo = None
+            self.apply_layout()
+
+    # ── Search ─────────────────────────────────────────────────
+    def action_search(self) -> None:
+        box = self.query_one("#search", Input)
+        box.add_class("visible")
+        box.value = ""
+        box.focus()
+
+    @on(Input.Submitted, "#search")
+    def search_submitted(self, event: Input.Submitted) -> None:
+        self.close_search()
+        if event.value.strip():
+            self.run_search(event.value.strip())
+
+    def close_search(self) -> None:
+        self.query_one("#search").remove_class("visible")
+        self.apply_layout()
+
+    def on_key(self, event) -> None:
+        if event.key == "escape" and self.query_one("#search").has_class("visible"):
+            self.close_search()
+            event.stop()
+
+    @work(exclusive=True, group="view")
+    async def run_search(self, q: str) -> None:
+        try:
+            r = await self.api.search(q, limit=10)
+        except SpotifyError as e:
+            self.notify(str(e), severity="error")
+            return
+        items = [track_item(t) for t in (r.get("tracks") or {}).get("items", []) if t]
+        items += [album_item(a) for a in (r.get("albums") or {}).get("items", []) if a]
+        items += [artist_item(a) for a in (r.get("artists") or {}).get("items", []) if a]
+        items += [playlist_item(p) for p in (r.get("playlists") or {}).get("items", []) if p]
+        if self.view:
+            self.history.append(self.view)
+        self.show_view({"title": f"Search: {q}", "items": items, "context": None, "search": True})
+
+    # ── Playback actions ───────────────────────────────────────
     async def _safe(self, coro) -> None:
         try:
             await coro
@@ -289,11 +473,11 @@ class SpotApp(App):
         await self._safe(asyncio.sleep(0))
 
     async def action_shuffle(self) -> None:
-        on = not self.np.state.shuffle
+        on_ = not self.np.state.shuffle
         try:
-            await self.mpris.set_shuffle(on)
+            await self.mpris.set_shuffle(on_)
         except Exception:
-            await self._safe(self.api.set_shuffle(on))
+            await self._safe(self.api.set_shuffle(on_))
             return
         await self._safe(asyncio.sleep(0))
 
@@ -310,14 +494,24 @@ class SpotApp(App):
         if not self.current_track:
             return
         np = self.np
-        uri = f"spotify:track:{self.current_track}"
         try:
-            await self.api.set_liked(uri, not np.liked)
+            await self.api.set_liked(f"spotify:track:{self.current_track}", not np.liked)
             np.liked = not np.liked
             self.notify("Added to Liked Songs" if np.liked else "Removed from Liked Songs")
         except SpotifyError as e:
             self.notify(str(e), severity="error")
         np.refresh()
+
+    async def action_queue_add(self) -> None:
+        item = self.query_one(Items).selected_item()
+        if not item or item.kind != "track":
+            return
+        try:
+            await self.api.queue_add(item.uri)
+            self.notify(f"Queued: {item.name}")
+            self.refresh_queue()
+        except SpotifyError as e:
+            self.notify(str(e), severity="error")
 
     async def action_quit_spot(self) -> None:
         try:
