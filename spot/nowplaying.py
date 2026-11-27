@@ -24,6 +24,7 @@ def progress_bar(width: int, frac: float, fill: str, empty: str) -> Text:
 class NowPlaying(Widget, can_focus=True):
     DEFAULT_CSS = """
     NowPlaying { padding: 1 2; }
+    NowPlaying.tight { padding: 0 1; }
     """
 
     def __init__(self, **kw) -> None:
@@ -56,32 +57,40 @@ class NowPlaying(Widget, can_focus=True):
             title.append(" ♥", c("red"))
         album = s.album + (f" · {self.year}" if self.year else "")
 
-        status = Text(no_wrap=True)
-        status.append("▶ PLAYING" if s.playing else "‖ PAUSED",
-                      f"bold {c('green') if s.playing else c('yellow')}")
-        status.append("   ")
-        status.append("⇄", c("green") if s.shuffle else c("inactive"))
-        status.append(" ")
-        status.append("↻1" if s.loop == "Track" else "↻", c("green") if s.loop != "None" else c("inactive"))
-        status.append(f"   vol {round(s.volume * 100)}", c("muted"))
-        status.truncate(max(width, 1), overflow="ellipsis")
-
         times = f" {fmt_time(s.position)} / {fmt_time(s.length)}"
         bar = progress_bar(width - len(times), s.position / s.length if s.length else 0, c("a1"), c("inactive"))
         bar.append(times, c("muted"))
 
-        return [title, line(", ".join(s.artists), c("a1")), line(album, c("muted")), Text(""),
-                status, line(self.position_text, c("a2")), Text(""), bar]
+        # small status line under the progress bar
+        status = Text(no_wrap=True)
+        status.append("▶" if s.playing else "‖", f"bold {c('green') if s.playing else c('yellow')}")
+        status.append("  ")
+        status.append("⇄", c("green") if s.shuffle else c("inactive"))
+        status.append(" ")
+        status.append("↻1" if s.loop == "Track" else "↻", c("green") if s.loop != "None" else c("inactive"))
+        status.append(f"  vol {round(s.volume * 100)}", c("muted"))
+        if self.position_text:
+            status.append(f"  ·  {self.position_text}", c("a2"))
+        status.truncate(max(width, 1), overflow="ellipsis")
+
+        return [title, line(", ".join(s.artists), c("a1")), line(album, c("muted")), Text(""), bar, status]
+
+    INFO_H = 6
+    SIDE_INFO_MIN = 28
 
     def render(self) -> Text:
         w, h = self.content_size.width, self.content_size.height
         if w < 4 or h < 2:
             return Text("")
         out = Text(no_wrap=True, overflow="crop")
-        info_h = 8
-        if w >= 2 * h + 20:           # wide and short: cover on the left
-            size = min(h * 2, w // 2)
-            art = cover.render(self.image, size, h, self.c("inactive")).split("\n")
+        top_rows = h - self.INFO_H - 1
+        top_size = min(w, top_rows * 2) if top_rows >= 3 else 0
+        side_size = min(h * 2, w - self.SIDE_INFO_MIN - 3)
+        side_size = side_size if side_size >= 6 else 0
+        ink = self.c("inactive")
+        if side_size and side_size >= top_size:      # cover left, info right
+            art = cover.render(self.image, side_size, h, ink).split("\n")
+            size = len(art[0].plain) if art else side_size
             info = self.info_lines(w - size - 3)
             top_pad = max(0, (len(art) - len(info)) // 2)
             for i in range(max(len(art), len(info) + top_pad)):
@@ -91,17 +100,19 @@ class NowPlaying(Widget, can_focus=True):
                 if 0 <= j < len(info):
                     out.append_text(info[j])
                 out.append("\n")
-        else:                          # cover on top
-            rows = max(0, h - info_h - 1)
-            if rows >= 3:
-                size = min(w, rows * 2)
-                pad = " " * ((w - size) // 2)
-                for row in cover.render(self.image, size, rows, self.c("inactive")).split("\n"):
+        else:                                         # cover on top, info below
+            pad = ""
+            if top_size:
+                pad = " " * ((w - top_size) // 2)
+                for row in cover.render(self.image, top_size, top_rows, ink).split("\n"):
                     out.append(pad)
                     out.append_text(row)
                     out.append("\n")
                 out.append("\n")
-            for t in self.info_lines(w):
+            if len(pad) * 2 + top_size < 30:   # too narrow to align with the cover
+                pad = ""
+            for t in self.info_lines(w - 2 * len(pad)):
+                out.append(pad)
                 out.append_text(t)
                 out.append("\n")
         out.rstrip()

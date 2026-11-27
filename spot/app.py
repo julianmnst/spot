@@ -20,7 +20,8 @@ from spot.nowplaying import NowPlaying
 from spot.panes import (Item, Items, Library, Lyrics, Queue, album_item, artist_item,
                         playlist_item, track_item)
 
-NARROW, WIDE = 80, 140
+WIDE = 140             # columns: above this, all panes side by side
+STACK_MIN_HEIGHT = 36  # rows: below this (and not wide), only the player is shown
 
 # pane id -> (number key, border title)
 PANES = {
@@ -90,6 +91,7 @@ class SpotApp(App):
         self.current_track = ""
         self.me_id = ""
         self.solo: str | None = None          # pane shown alone (when it does not fit)
+        self.player_only = False              # 0 toggles: hide every pane but the player
         self.view: dict = {}                  # what Items shows
         self.history: list[dict] = []         # previous views, for back
         self.play_context: dict = {}          # {"name", "uris"} of what spot started
@@ -115,7 +117,7 @@ class SpotApp(App):
 
     def hints(self) -> Text:
         t = Text()
-        for key, label in [("space", "play"), ("n/p", "next/prev"), ("/", "search"), ("1-4", "panes"),
+        for key, label in [("space", "play"), ("n/p", "next/prev"), ("/", "search"), ("1-4", "panes"), ("0", "player"),
                            ("a", "queue"), ("f", "like"), ("s/r", "shuffle/repeat"), ("q", "quit")]:
             t.append(key, "bold")
             t.append(f" {label}  ")
@@ -135,36 +137,49 @@ class SpotApp(App):
         self.load_library()
 
     def on_resize(self, event) -> None:
-        self.apply_layout(event.size.width)
+        self.apply_layout(event.size.width, event.size.height)
 
-    def visible_panes(self, width: int | None = None) -> list[str]:
+    def visible_panes(self) -> list[str]:
         if self.solo:
             return [self.solo]
-        w = width if width is not None else self.size.width
-        if w < NARROW:
+        if self.player_only:
             return ["nowplaying"]
-        if w <= WIDE:
+        w, h = getattr(self, "_dims", (self.size.width, self.size.height))
+        if w > WIDE:
+            return ["library", "nowplaying", "items", "lyrics", "queue"]
+        if h >= STACK_MIN_HEIGHT:          # tall enough: tracks go below the player
             return ["nowplaying", "items"]
-        return ["library", "nowplaying", "items", "lyrics", "queue"]
+        return ["nowplaying"]              # short: the player gets the whole window
 
-    def apply_layout(self, width: int | None = None) -> None:
-        if width is not None:
-            self._width = width
-        vis = self.visible_panes(getattr(self, "_width", None))
+    def stacked(self) -> bool:
+        w, _ = getattr(self, "_dims", (self.size.width, self.size.height))
+        return self.visible_panes() == ["nowplaying", "items"] and w <= WIDE
+
+    def apply_layout(self, width: int | None = None, height: int | None = None) -> None:
+        if width is not None and height is not None:
+            self._dims = (width, height)
+        w, h = getattr(self, "_dims", (self.size.width, self.size.height))
+        vis = self.visible_panes()
         for pid in PANES:
             self.query_one(f"#{pid}").display = pid in vis
-        self.query_one("#side").display = "lyrics" in vis or "queue" in vis
         side = self.query_one("#side")
+        side.display = "lyrics" in vis or "queue" in vis
+        side.styles.width = "1fr" if self.solo in ("lyrics", "queue") else 38
         np, items = self.query_one("#nowplaying"), self.query_one("#items")
-        if self.solo in ("lyrics", "queue"):
-            side.styles.width = "1fr"
-        else:
-            side.styles.width = 38
-        if len(vis) > 1:
-            np.styles.width = "1fr"
-            items.styles.width = "1.3fr"
-        else:
+        np.set_class(h < 30, "tight")
+        panes = self.query_one("#panes")
+        if self.stacked():
+            panes.styles.layout = "vertical"
             np.styles.width = items.styles.width = "1fr"
+            # height where the cover stops growing (it is limited by the width beside the info)
+            cover_rows = max(6, (w - 2 - 2 - NowPlaying.SIDE_INFO_MIN - 3) // 2)
+            np.styles.height = min(h // 2, cover_rows + 2 + (0 if h < 30 else 2))
+            items.styles.height = "1fr"
+        else:
+            panes.styles.layout = "horizontal"
+            np.styles.height = items.styles.height = "1fr"
+            np.styles.width = "1fr"
+            items.styles.width = "1.3fr" if len(vis) > 1 else "1fr"
         if self.focused is None or not self._is_visible(self.focused, vis):
             self.focus_pane("items" if "items" in vis and not self.solo else vis[0])
 
@@ -179,15 +194,22 @@ class SpotApp(App):
         self.query_one(f"#{pid}").focus()
 
     def action_pane(self, pid: str) -> None:
-        if pid in self.visible_panes() and not self.solo:
+        if pid == "nowplaying":
+            if self.solo:
+                self.solo = None              # back from a pane shown alone
+            else:
+                self.player_only = not self.player_only
+            self.apply_layout()
+            return
+        if self.solo == pid:
+            self.solo = None
+        elif pid in self.visible_panes():
             self.focus_pane(pid)
             return
-        if pid == "nowplaying" or (self.solo == pid):
-            self.solo = None
         else:
             self.solo = pid
         self.apply_layout()
-        self.focus_pane(pid if self.solo or pid in self.visible_panes() else self.visible_panes()[0])
+        self.focus_pane(pid if pid in self.visible_panes() else self.visible_panes()[0])
         if pid == "queue":
             self.refresh_queue()
 

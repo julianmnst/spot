@@ -38,11 +38,15 @@ Never read playback state from Web API `/me/player`.
 
 Starting breakpoints (terminal columns, to be tuned):
 
-| Width | Panes |
+| Size | Panes |
 |---|---|
-| < 80 | Now playing only (compact: cover left, info right) |
-| 80–140 | Now playing + Tracks |
-| > 140 | Library + Now playing + Tracks + Lyrics/Queue |
+| > 140 columns | Library + Now playing + Tracks + Lyrics/Queue, side by side |
+| ≤ 140 columns, ≥ 36 rows | Now playing on top, Tracks below |
+| ≤ 140 columns, < 36 rows | Now playing only (biggest cover) |
+
+`0` toggles "player only" in any size. The now playing panel puts the cover
+left or on top, whichever makes it bigger; the status is a small line under
+the progress bar.
 
 Panes that do not fit stay reachable as overlays with their key.
 
@@ -68,7 +72,8 @@ Vim + arrows, both always work.
 | `s` `r` | Shuffle / repeat |
 | `f` | Like / unlike current track |
 | `a` | Add selected track to queue |
-| `1` `2` `3` `4` `0` | Library / Tracks / Lyrics / Queue / Now playing (shown alone if it does not fit) |
+| `1` `2` `3` `4` | Library / Tracks / Lyrics / Queue (shown alone if it does not fit) |
+| `0` | Player only on/off |
 | `Backspace` `Esc` | Back |
 | `q` | Quit |
 | `SUPER+M` | Open spot, or close it if open (`spot-toggle` in dotfiles) |
