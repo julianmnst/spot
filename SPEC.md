@@ -58,7 +58,7 @@ Vim + arrows, both always work.
 | Key | Action |
 |---|---|
 | `j` `k` / `↓` `↑` | Move in list |
-| `h` `l` / `←` `→` / `Tab` | Switch pane |
+| `h` `l` / `Tab` `Shift+Tab` | Switch pane |
 | `Enter` | Open / play |
 | `Space` | Play / pause |
 | `n` `p` | Next / previous track |
