@@ -40,6 +40,19 @@ def _rgb(p) -> str:
     return f"rgb({p[0]},{p[1]},{p[2]})"
 
 
+def _shade(p, f: float) -> tuple:
+    """Darker version of a color: the cell background, so dark areas show as dark."""
+    return tuple(int(c * f) for c in p[:3])
+
+
+def _lift(p, f: float = 0.25) -> tuple:
+    """Lighter version of a color: the character, so it stays visible over its own shade."""
+    return tuple(int(c + (255 - c) * f) for c in p[:3])
+
+
+MONO_BG = "rgb(0,0,0)"   # mono styles: the cover area is black, ink draws the light parts
+
+
 def render(img: Image.Image | None, cols: int, rows: int, placeholder: str = "#363646",
            style: str = "halfblocks", ink: str = "#7e9cd8") -> Text:
     """Square cover fitting in cols x rows cells. A cell is ~1:2, so the cover is
@@ -71,26 +84,31 @@ def render(img: Image.Image | None, cols: int, rows: int, placeholder: str = "#3
         small = img.resize((size, h), Image.LANCZOS)
         lum = ImageOps.autocontrast(small.convert("L"), cutoff=2).load()
         px = small.load()
-        mono = Style(color=ink)
+        mono = Style(color=ink, bgcolor=MONO_BG)
         last = len(ASCII_RAMP) - 1
         for y in range(h):
             for x in range(size):
                 ch = ASCII_RAMP[lum[x, y] * last // 255]
-                text.append(ch, Style(color=_rgb(px[x, y]), bold=True) if style == "ascii-color" else mono)
+                p = px[x, y]
+                text.append(ch, Style(color=_rgb(_lift(p)), bgcolor=_rgb(_shade(p, 0.35)), bold=True)
+                            if style == "ascii-color" else mono)
             newline(y)
 
     elif style in ("braille", "braille-color"):  # 2x4 dots per cell, dithered
         dots = ImageOps.autocontrast(img.convert("L").resize((size * 2, h * 4), Image.LANCZOS), cutoff=2)
         dots = dots.convert("1").load()          # Floyd-Steinberg dithering
         px = img.resize((size, h), Image.LANCZOS).load()
-        mono = Style(color=ink)
+        mono = Style(color=ink, bgcolor=MONO_BG)
         for y in range(h):
             for x in range(size):
                 bits = 0
                 for (dx, dy), bit in BRAILLE_BITS.items():
                     if dots[x * 2 + dx, y * 4 + dy]:
                         bits |= bit
-                text.append(chr(0x2800 + bits), Style(color=_rgb(px[x, y])) if style == "braille-color" else mono)
+                p = px[x, y]
+                text.append(chr(0x2800 + bits),
+                            Style(color=_rgb(_lift(p)), bgcolor=_rgb(_shade(p, 0.35)))
+                            if style == "braille-color" else mono)
             newline(y)
 
     else:                                        # halfblocks: 2 pixels per cell
