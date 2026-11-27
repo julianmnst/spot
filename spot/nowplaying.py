@@ -63,7 +63,7 @@ class NowPlaying(Widget, can_focus=True):
 
         # small status line under the progress bar
         status = Text(no_wrap=True)
-        status.append("▶" if s.playing else "‖", f"bold {c('green') if s.playing else c('yellow')}")
+        status.append("‖" if s.playing else "▶", f"bold {c('green') if s.playing else c('yellow')}")
         status.append("  ")
         status.append("⇄", c("green") if s.shuffle else c("inactive"))
         status.append(" ")
