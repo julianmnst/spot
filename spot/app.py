@@ -46,10 +46,10 @@ class NowPlaying(Widget):
         self.year = ""
         self.position_text = ""
         self.liked = False
-        self.colors = theme.load()
+        self.pal = theme.load()
 
     def c(self, key: str) -> str:
-        return "#" + self.colors[key]
+        return "#" + self.pal[key]
 
     def info_lines(self, width: int) -> list[Text]:
         s = self.state
@@ -157,7 +157,13 @@ class SpotApp(App):
         self.http = httpx.AsyncClient()
         self.started_backend = False
         self.current_track = ""
-        self.theme_mtime = 0.0
+        self.theme_mtime = theme.mtime()
+        self.register_theme(theme.to_textual(theme.load()))
+        self.theme = "spot"
+
+    def get_theme_variable_defaults(self) -> dict[str, str]:
+        c = theme.load()
+        return {"muted": "#" + c["muted"], "inactive": "#" + c["inactive"], "selection": "#" + c["sel"]}
 
     def compose(self) -> ComposeResult:
         np = NowPlaying()
@@ -241,7 +247,7 @@ class SpotApp(App):
     # ── Theme ──────────────────────────────────────────────────
     def apply_theme(self) -> None:
         colors = theme.load()
-        self.np.colors = colors
+        self.np.pal = colors
         self.register_theme(theme.to_textual(colors))
         self.theme = "spot"
         self.np.refresh()

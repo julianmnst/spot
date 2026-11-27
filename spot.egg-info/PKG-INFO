@@ -1,0 +1,9 @@
+Metadata-Version: 2.4
+Name: spot
+Version: 0.1.0
+Summary: Spotify in the terminal: a TUI that drives the official Spotify app
+Requires-Python: >=3.12
+Requires-Dist: textual>=3.0
+Requires-Dist: httpx>=0.27
+Requires-Dist: pillow>=10.0
+Requires-Dist: dbus-fast>=2.0
