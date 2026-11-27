@@ -35,6 +35,7 @@ class NowPlaying(Widget, can_focus=True):
         self.position_text = ""
         self.liked = False
         self.pal = theme.load()
+        self.cover_style = "halfblocks"
 
     def c(self, key: str) -> str:
         return "#" + self.pal[key]
@@ -89,7 +90,7 @@ class NowPlaying(Widget, can_focus=True):
         side_size = side_size if side_size >= 6 else 0
         ink = self.c("inactive")
         if side_size and side_size >= top_size:      # cover left, info right
-            art = cover.render(self.image, side_size, h, ink).split("\n")
+            art = cover.render(self.image, side_size, h, ink, self.cover_style, self.c("a1")).split("\n")
             size = len(art[0].plain) if art else side_size
             info = self.info_lines(w - size - 3)
             top_pad = max(0, (len(art) - len(info)) // 2)
@@ -104,7 +105,7 @@ class NowPlaying(Widget, can_focus=True):
             pad = ""
             if top_size:
                 pad = " " * ((w - top_size) // 2)
-                for row in cover.render(self.image, top_size, top_rows, ink).split("\n"):
+                for row in cover.render(self.image, top_size, top_rows, ink, self.cover_style, self.c("a1")).split("\n"):
                     out.append(pad)
                     out.append_text(row)
                     out.append("\n")

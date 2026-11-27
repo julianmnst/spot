@@ -12,7 +12,7 @@ from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.widgets import DataTable, Input, OptionList, Static
 
-from spot import backend, cover, lyrics, theme
+from spot import backend, cover, lyrics, settings, theme
 from spot.api import Api, SpotifyError
 from spot.config import PID_FILE
 from spot.mpris import Mpris
@@ -72,6 +72,7 @@ class SpotApp(App):
         Binding("r", "repeat", "repeat"),
         Binding("f", "like", "like"),
         Binding("slash", "search", "search"),
+        Binding("c", "cycle_cover", "cover style"),
         Binding("0", "pane('nowplaying')", show=False),
         Binding("1", "pane('library')", show=False),
         Binding("2", "pane('items')", show=False),
@@ -96,6 +97,8 @@ class SpotApp(App):
         self.history: list[dict] = []         # previous views, for back
         self.play_context: dict = {}          # {"name", "uris"} of what spot started
         self.theme_mtime = theme.mtime()
+        self.settings = settings.load()
+        self.settings_mtime = self._settings_mtime()
         self.register_theme(theme.to_textual(theme.load()))
         self.theme = "spot"
 
@@ -127,6 +130,7 @@ class SpotApp(App):
         for pid, (key, title) in PANES.items():
             self.query_one(f"#{pid}").border_title = title if pid == "nowplaying" else f"[{key}] {title}"
         self.apply_theme()
+        self.apply_settings()
         self.apply_layout()
         loop = asyncio.get_running_loop()
         for sig in (signal.SIGTERM, signal.SIGHUP):
@@ -233,6 +237,32 @@ class SpotApp(App):
         if m != self.theme_mtime:
             self.theme_mtime = m
             self.apply_theme()
+        m = self._settings_mtime()
+        if m != self.settings_mtime:           # config.toml edited by hand
+            self.settings_mtime = m
+            self.settings = settings.load()
+            self.apply_settings()
+
+    @staticmethod
+    def _settings_mtime() -> float:
+        try:
+            return settings.CONFIG_FILE.stat().st_mtime
+        except OSError:
+            return 0.0
+
+    def apply_settings(self) -> None:
+        style = self.settings.get("cover_style", "halfblocks")
+        self.np.cover_style = style if style in cover.STYLES else "halfblocks"
+        self.np.refresh()
+
+    def action_cycle_cover(self) -> None:
+        cur = self.np.cover_style
+        nxt = cover.STYLES[(cover.STYLES.index(cur) + 1) % len(cover.STYLES)] if cur in cover.STYLES else cover.STYLES[0]
+        self.settings["cover_style"] = nxt
+        settings.save(self.settings)
+        self.settings_mtime = self._settings_mtime()
+        self.apply_settings()
+        self.notify(f"Cover style: {nxt}", timeout=2)
 
     # ── Startup / polling ──────────────────────────────────────
     @property
