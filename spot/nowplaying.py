@@ -53,9 +53,12 @@ class NowPlaying(Widget, can_focus=True):
             t.truncate(max(width, 1), overflow="ellipsis")
             return t
 
-        title = line(s.title, f"bold {c('fg')}")
-        if self.liked:
+        if self.liked:                       # keep room for the heart
+            title = Text(s.title, style=f"bold {c('fg')}", no_wrap=True, overflow="ellipsis")
+            title.truncate(max(width - 2, 1), overflow="ellipsis")
             title.append(" ♥", c("red"))
+        else:
+            title = line(s.title, f"bold {c('fg')}")
         album = s.album + (f" · {self.year}" if self.year else "")
 
         times = f" {fmt_time(s.position)} / {fmt_time(s.length)}"
@@ -74,7 +77,10 @@ class NowPlaying(Widget, can_focus=True):
             status.append(f"  ·  {self.position_text}", c("a2"))
         status.truncate(max(width, 1), overflow="ellipsis")
 
-        return [title, line(", ".join(s.artists), c("a1")), line(album, c("muted")), Text(""), bar, status]
+        lines = [title, line(", ".join(s.artists), c("a1")), line(album, c("muted")), Text(""), bar, status]
+        for t in lines:                      # never let a line spill into the cover
+            t.truncate(max(width, 1), overflow="crop")
+        return lines
 
     INFO_H = 6
     SIDE_INFO_MIN = 28
