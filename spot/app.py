@@ -169,6 +169,8 @@ class SpotApp(App):
         side = self.query_one("#side")
         side.display = "lyrics" in vis or "queue" in vis
         side.styles.width = "1fr" if self.solo in ("lyrics", "queue") else 38
+        # library: ~22% of the window, between 30 and 48 columns
+        self.query_one("#library").styles.width = "1fr" if self.solo == "library" else max(30, min(48, int(w * 0.22)))
         np, items = self.query_one("#nowplaying"), self.query_one("#items")
         np.set_class(h < 30, "tight")
         panes = self.query_one("#panes")

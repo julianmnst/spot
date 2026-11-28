@@ -71,8 +71,22 @@ class Library(OptionList):
     def __init__(self, **kw) -> None:
         super().__init__(**kw)
         self.items: dict[str, Item] = {}
+        self.groups: tuple[list[Item], list[Item], list[Item]] | None = None
+        self._label_width = 0
+
+    def label_width(self) -> int:
+        return max(self.content_size.width - 2, 10)   # room for the scrollbar
+
+    def on_resize(self) -> None:
+        if self.groups and self.label_width() != self._label_width:
+            keep = self.highlighted
+            self.set_library(*self.groups)
+            if keep is not None and keep < self.option_count:
+                self.highlighted = keep
 
     def set_library(self, playlists: list[Item], albums: list[Item], artists: list[Item]) -> None:
+        self.groups = (playlists, albums, artists)
+        self._label_width = width = self.label_width()
         self.clear_options()
         self.items.clear()
         opts: list = []
@@ -90,7 +104,7 @@ class Library(OptionList):
             opts.append(Option(Text(title, style="bold dim"), disabled=True))
             for it in group:
                 label = it.name if it.kind != "album" else f"{it.name} · {it.sub}"
-                add(it, _clip(" ".join(label.split()), 21))
+                add(it, _clip(" ".join(label.split()), width))
         self.add_options(opts)
         self.highlighted = 0
 
