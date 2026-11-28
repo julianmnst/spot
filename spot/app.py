@@ -182,6 +182,10 @@ class SpotApp(App):
         self.query_one("#library").styles.width = "1fr" if self.solo == "library" else max(30, min(48, int(w * 0.22)))
         np, items = self.query_one("#nowplaying"), self.query_one("#items")
         np.set_class(h < 30, "tight")
+        header = self.query_one(PageHeader)
+        if header.show_cover != ("nowplaying" not in vis):
+            header.show_cover = "nowplaying" not in vis
+            header.refresh(layout=True)
         panes = self.query_one("#panes")
         if self.stacked():
             panes.styles.layout = "vertical"
@@ -265,6 +269,11 @@ class SpotApp(App):
         style = self.settings.get("cover_style", "halfblocks")
         self.np.cover_style = style if style in cover.STYLES else "halfblocks"
         self.np.refresh()
+        # every other cover follows the same style
+        self.query_one(PageHeader).refresh(layout=True)
+        for screen in self.screen_stack:
+            if isinstance(screen, Details):
+                screen.run_worker(screen.load(), exclusive=True)
 
     def action_cycle_cover(self) -> None:
         cur = self.np.cover_style
