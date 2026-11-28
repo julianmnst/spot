@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 import signal
+import subprocess
 
 import httpx
 from rich.text import Text
@@ -629,9 +630,14 @@ class SpotApp(App):
 def main() -> None:
     api = Api()   # logs in on first run, before the TUI takes the terminal
     PID_FILE.write_text(str(os.getpid()))
+    app = SpotApp(api)
     try:
-        SpotApp(api).run()
+        app.run()
     finally:
+        if app.return_code:            # crashed: stop the music like a normal quit would
+            subprocess.run(["playerctl", "-p", "spotify", "pause"], capture_output=True)
+            if app.started_backend:
+                backend.stop()
         try:
             if PID_FILE.read_text() == str(os.getpid()):
                 PID_FILE.unlink()

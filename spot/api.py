@@ -52,7 +52,10 @@ class Api:
                 raise SpotifyError(f"{r.status_code} {msg}")
             if r.status_code == 204 or not r.content:
                 return None
-            return r.json()
+            try:
+                return r.json()
+            except ValueError:     # some endpoints (e.g. queue) answer 200 with a non-JSON body
+                return None
         raise SpotifyError("Spotify is rate limiting requests, try again later")
 
     async def get(self, path: str, **params) -> dict:
