@@ -13,7 +13,7 @@ and the Web API `/me/player` state is frozen for the desktop device. So:
 |---|---|
 | Audio | Official Spotify app (snap), started hidden in Hyprland `special:spotify` |
 | Now playing, progress, play/pause/next/prev, volume, shuffle, repeat | MPRIS over D-Bus from the official app |
-| Search, library, playlists, albums, queue, start playback, like | Spotify Web API (own client ID `<your-client-id>`, PKCE, no secret) |
+| Search, library, playlists, albums, queue, start playback, like | Spotify Web API (your own app client ID from `config.toml`, PKCE, no secret) |
 | Lyrics (synced when available) | LRCLIB (lrclib.net) |
 | Position in album/playlist (`Track 3/12`) | Context remembered by spot when it starts playback + track list from the Web API |
 

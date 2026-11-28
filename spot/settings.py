@@ -7,11 +7,14 @@ from spot.config import CONFIG_DIR
 CONFIG_FILE = CONFIG_DIR / "config.toml"
 
 DEFAULTS = {
+    # Client ID of your Spotify app (https://developer.spotify.com/dashboard)
+    "client_id": "",
     # Cover art style: halfblocks | pixels | ascii | ascii-color | braille | braille-color
     "cover_style": "halfblocks",
 }
 
 HEADER = """# spot settings
+# client_id: Client ID of your Spotify app (redirect URI http://127.0.0.1:8989/login)
 # cover_style: halfblocks | pixels | ascii | ascii-color | braille | braille-color
 #   (press c in spot to cycle through them; the choice is saved here)
 """

@@ -2,6 +2,8 @@
 name = "spot"
 version = "0.1.0"
 description = "Spotify in the terminal: a TUI that drives the official Spotify app"
+readme = "README.md"
+license = "MIT"
 requires-python = ">=3.12"
 dependencies = [
     "textual>=3.0",

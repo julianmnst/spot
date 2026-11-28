@@ -14,8 +14,27 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import httpx
 
-from spot.config import (CLIENT_ID, REDIRECT_URI, SCOPES, SPOTIFY_PLAYER_TOKEN,
-                         TOKEN_FILE)
+from spot import settings
+from spot.config import REDIRECT_URI, SCOPES, SPOTIFY_PLAYER_CACHE, TOKEN_FILE
+
+SETUP_HELP = f"""spot needs your own Spotify app (free, takes a minute):
+
+  1. Open https://developer.spotify.com/dashboard and click "Create app".
+  2. Redirect URI: {REDIRECT_URI}   (exactly this)
+     APIs used: Web API
+  3. Copy the app's Client ID and add it to {settings.CONFIG_FILE}:
+
+       client_id = "your-client-id"
+
+     (or set the SPOT_CLIENT_ID environment variable)
+"""
+
+
+def client_id() -> str:
+    cid = os.environ.get("SPOT_CLIENT_ID") or settings.load().get("client_id", "")
+    if not cid:
+        raise SystemExit(SETUP_HELP)
+    return cid
 
 AUTH_URL = "https://accounts.spotify.com/authorize"
 TOKEN_URL = "https://accounts.spotify.com/api/token"
@@ -29,7 +48,7 @@ def _save(token: dict) -> None:
 def _import_spotify_player_token() -> dict | None:
     """spotify_player logged in with the same client ID: reuse its refresh token."""
     try:
-        t = json.loads(SPOTIFY_PLAYER_TOKEN.read_text())
+        t = json.loads((SPOTIFY_PLAYER_CACHE / f"{client_id()}_token.json").read_text())
         return {
             "access_token": t["access_token"],
             "refresh_token": t["refresh_token"],
@@ -54,7 +73,7 @@ def refresh(token: dict) -> dict:
     r = httpx.post(TOKEN_URL, data={
         "grant_type": "refresh_token",
         "refresh_token": token["refresh_token"],
-        "client_id": CLIENT_ID,
+        "client_id": client_id(),
     }, timeout=15)
     r.raise_for_status()
     data = r.json()
@@ -74,7 +93,7 @@ def login() -> dict:
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
     state = secrets.token_urlsafe(16)
     url = AUTH_URL + "?" + urllib.parse.urlencode({
-        "client_id": CLIENT_ID,
+        "client_id": client_id(),
         "response_type": "code",
         "redirect_uri": REDIRECT_URI,
         "code_challenge_method": "S256",
@@ -117,7 +136,7 @@ def login() -> dict:
         "grant_type": "authorization_code",
         "code": result["code"],
         "redirect_uri": REDIRECT_URI,
-        "client_id": CLIENT_ID,
+        "client_id": client_id(),
         "code_verifier": verifier,
     }, timeout=15)
     r.raise_for_status()

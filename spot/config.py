@@ -3,7 +3,6 @@
 import os
 from pathlib import Path
 
-CLIENT_ID = "<your-client-id>"
 REDIRECT_URI = "http://127.0.0.1:8989/login"
 SCOPES = " ".join([
     "user-read-private",
@@ -28,8 +27,8 @@ LAST_CONTEXT = STATE_DIR / "last_context.json"   # what spot last started playin
 THEME_FILE = CONFIG_DIR / "theme.json"   # written by theme-set
 COVER_CACHE = CACHE_DIR / "covers"
 
-# spotify_player used the same client ID; its token can be reused on first run
-SPOTIFY_PLAYER_TOKEN = _home / f".cache/spotify-player/{CLIENT_ID}_token.json"
+# spotify_player caches its token as <client id>_token.json; reused on first run if the IDs match
+SPOTIFY_PLAYER_CACHE = _home / ".cache/spotify-player"
 
 for d in (CONFIG_DIR, STATE_DIR, CACHE_DIR, COVER_CACHE):
     d.mkdir(parents=True, exist_ok=True)
