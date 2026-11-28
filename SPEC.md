@@ -120,3 +120,6 @@ ln -sf ~/projects/spot/.venv/bin/spot ~/.local/bin/spot
 
 - Fine-tune breakpoints once it runs.
 - Extra features after v1.
+- Real cover image (`image` style) for terminals with graphics (kitty protocol
+  preferred, sixel fallback) via textual-image; Alacritty cannot show images.
+  Keep the cover in its own widget so progress updates do not redraw it.
