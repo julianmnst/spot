@@ -23,8 +23,8 @@ def progress_bar(width: int, frac: float, fill: str, empty: str) -> Text:
 
 class NowPlaying(Widget, can_focus=True):
     DEFAULT_CSS = """
-    NowPlaying { padding: 1 2; }
-    NowPlaying.tight { padding: 0 1; }
+    NowPlaying { padding: 1 4; }
+    NowPlaying.tight { padding: 0 3; }
     """
 
     def __init__(self, **kw) -> None:
@@ -81,43 +81,55 @@ class NowPlaying(Widget, can_focus=True):
 
     INFO_H = 6
     SIDE_INFO_MIN = 28
+    INFO_MAX = 60       # info column stops growing here; the block is centered instead
+    GAP = 4             # space between cover and info
 
     def render(self) -> Text:
         w, h = self.content_size.width, self.content_size.height
         if w < 4 or h < 2:
             return Text("")
-        out = Text(no_wrap=True, overflow="crop")
         top_rows = h - self.INFO_H - 1
         top_size = min(w, top_rows * 2) if top_rows >= 3 else 0
-        side_size = min(h * 2, w - self.SIDE_INFO_MIN - 3)
+        side_size = min(h * 2, w - self.SIDE_INFO_MIN - self.GAP)
         side_size = side_size if side_size >= 6 else 0
-        ink = self.c("inactive")
+        ink, accent = self.c("inactive"), self.c("a1")
+        rows: list[Text] = []
+
         if side_size and side_size >= top_size:      # cover left, info right
-            art = cover.render(self.image, side_size, h, ink, self.cover_style, self.c("a1")).split("\n")
+            art = cover.render(self.image, side_size, h, ink, self.cover_style, accent).split("\n")
             size = len(art[0].plain) if art else side_size
-            info = self.info_lines(w - size - 3)
-            top_pad = max(0, (len(art) - len(info)) // 2)
-            for i in range(max(len(art), len(info) + top_pad)):
-                out.append_text(art[i] if i < len(art) else Text(" " * size))
-                out.append("   ")
-                j = i - top_pad
+            info_w = min(w - size - self.GAP, self.INFO_MAX)
+            info = self.info_lines(info_w)
+            left = " " * max(0, (w - size - self.GAP - info_w) // 2)
+            info_top = max(0, (len(art) - len(info)) // 2)
+            for i in range(max(len(art), len(info) + info_top)):
+                row = Text(left)
+                row.append_text(art[i] if i < len(art) else Text(" " * size))
+                row.append(" " * self.GAP)
+                j = i - info_top
                 if 0 <= j < len(info):
-                    out.append_text(info[j])
-                out.append("\n")
+                    row.append_text(info[j])
+                rows.append(row)
         else:                                         # cover on top, info below
-            pad = ""
+            pad = 0
             if top_size:
-                pad = " " * ((w - top_size) // 2)
-                for row in cover.render(self.image, top_size, top_rows, ink, self.cover_style, self.c("a1")).split("\n"):
-                    out.append(pad)
-                    out.append_text(row)
-                    out.append("\n")
+                pad = (w - top_size) // 2
+                for line in cover.render(self.image, top_size, top_rows, ink, self.cover_style, accent).split("\n"):
+                    row = Text(" " * pad)
+                    row.append_text(line)
+                    rows.append(row)
+                rows.append(Text(""))
+            if top_size < 30:                         # too narrow to align with the cover
+                pad = 0
+            for t in self.info_lines(w - 2 * pad):
+                row = Text(" " * pad)
+                row.append_text(t)
+                rows.append(row)
+
+        out = Text(no_wrap=True, overflow="crop")
+        out.append("\n" * max(0, (h - len(rows)) // 2))   # center vertically
+        for i, row in enumerate(rows):
+            out.append_text(row)
+            if i < len(rows) - 1:
                 out.append("\n")
-            if len(pad) * 2 + top_size < 30:   # too narrow to align with the cover
-                pad = ""
-            for t in self.info_lines(w - 2 * len(pad)):
-                out.append(pad)
-                out.append_text(t)
-                out.append("\n")
-        out.rstrip()
         return out
