@@ -16,10 +16,12 @@ from textual.widgets import DataTable, Input, OptionList, Static
 
 from spot import backend, cover, lyrics, settings, theme
 from spot.api import Api, SpotifyError
-from spot.details import Details
+from spot.details import Details, image_url
+from spot.pagehead import PageHeader
+from spot.textfit import clean
 from spot.config import LAST_CONTEXT, PID_FILE
 from spot.mpris import Mpris
-from spot.nowplaying import NowPlaying
+from spot.nowplaying import NowPlaying, fmt_time
 from spot.panes import (Item, Items, Library, Lyrics, Queue, album_item, artist_item,
                         playlist_item, track_item)
 
@@ -50,6 +52,7 @@ class SpotApp(App):
     }
     #panes > *:focus-within, #side > *:focus-within, #panes > *:focus { border: solid $primary; border-title-color: $primary; }
     #side { border: none; padding: 0; }
+    #tracks { height: 1fr; }
     #library { width: 28; }
     #side { width: 38; }
     #search { dock: top; display: none; border: solid $primary; background: $background; height: 3; }
@@ -116,7 +119,9 @@ class SpotApp(App):
         with Horizontal(id="panes"):
             yield Library(id="library")
             yield NowPlaying(id="nowplaying")
-            yield Items(id="items")
+            with Vertical(id="items"):
+                yield PageHeader(id="page")
+                yield Items(id="tracks")
             with Vertical(id="side"):
                 yield Lyrics(id="lyrics")
                 yield Queue(id="queue")
@@ -201,7 +206,7 @@ class SpotApp(App):
         return False
 
     def focus_pane(self, pid: str) -> None:
-        self.query_one(f"#{pid}").focus()
+        (self.query_one(Items) if pid == "items" else self.query_one(f"#{pid}")).focus()
 
     def action_pane(self, pid: str) -> None:
         if pid == "nowplaying":
@@ -411,7 +416,13 @@ class SpotApp(App):
     def show_view(self, view: dict, focus: bool = True, select_uri: str = "") -> None:
         self.view = view
         items = self.query_one(Items)
-        items.border_title = f"[2] {view['title']}"
+        self.query_one("#items").border_title = f"[2] {clean(view['title'])}"
+        page = view.get("page")
+        header = self.query_one(PageHeader)
+        if page:
+            header.set_page(page["image"], page["title"], page["lines"])
+        else:
+            header.clear()
         items.set_items(view["items"])
         items.mark_playing(f"spotify:track:{self.current_track}")
         if select_uri:
@@ -433,12 +444,19 @@ class SpotApp(App):
                 view = {"title": "Liked Songs", "items": [track_item(t) for t in tracks if t],
                         "context": f"spotify:user:{self.me_id}:collection"}
             elif item.kind == "album":
-                album = item.data
+                album = await self.api.get(f"/albums/{item.id}")
                 tracks = await self.api.album_tracks(item.id)
                 for t in tracks:
                     t.setdefault("album", album)
+                year = (album.get("release_date") or "")[:4]
+                total = sum((t.get("duration_ms") or 0) for t in tracks) / 1000
+                info = [(item.sub, "a1"),
+                        ((album.get("album_type") or "album").capitalize() + (f" · {year}" if year else ""), "a2"),
+                        (f"{len(tracks)} tracks · {fmt_time(total)}", "muted")]
+                if album.get("label"):
+                    info.append((album["label"], "muted"))
                 view = {"title": f"{item.name} · {item.sub}", "items": [track_item(t) for t in tracks],
-                        "context": item.uri}
+                        "context": item.uri, "page": await self.page(album, item.name, info)}
             elif item.kind == "playlist":
                 try:
                     tracks = await self.api.playlist_items(item.id)
@@ -446,12 +464,22 @@ class SpotApp(App):
                 except SpotifyError:
                     items = [Item("info", "Track list not available (Spotify only shares it for your own playlists)",
                                   "Enter plays the playlist", uri=item.uri)]
-                view = {"title": item.name, "items": items, "context": item.uri}
+                d = item.data or {}
+                total = (d.get("items") or d.get("tracks") or {}).get("total")
+                info = [(f"Playlist by {item.sub}" if item.sub else "Playlist", "a1")]
+                if total is not None:
+                    info.append((f"{total} tracks", "a2"))
+                if d.get("description"):
+                    info.append((d["description"][:120], "muted"))
+                view = {"title": item.name, "items": items, "context": item.uri,
+                        "page": await self.page(d, item.name, info)}
             elif item.kind == "artist":
                 top = await self.api.artist_top_tracks(item.id, item.name)
                 albums = await self.api.artist_albums(item.id)
+                info = [("Artist", "a1"), (f"{len(albums)} albums and singles", "a2"),
+                        ("Popular tracks, then albums", "muted")]
                 view = {"title": item.name, "items": [track_item(t) for t in top] + [album_item(a) for a in albums],
-                        "context": None}
+                        "context": None, "page": await self.page(item.data or {}, item.name, info)}
             else:
                 return
         except SpotifyError as e:
@@ -469,12 +497,12 @@ class SpotApp(App):
             self.history.clear()
             self.open_item(item, push=False)
 
-    @on(DataTable.RowSelected, "#items")
+    @on(DataTable.RowSelected, "#tracks")
     async def item_selected(self, event: DataTable.RowSelected) -> None:
         item = self.query_one(Items).selected_item()
         if not item:
             return
-        if self.view.get("search") and item.kind in ("track", "album", "artist", "playlist"):
+        if self.view.get("search") and item.kind == "track":
             self.action_details()
         elif item.kind == "track":
             await self.play_track(item)
@@ -482,6 +510,11 @@ class SpotApp(App):
             await self.play(context_uri=item.uri, name=self.view.get("title", ""))
         else:
             self.open_item(item)
+
+    async def page(self, data: dict, title: str, lines: list) -> dict:
+        """Header of an album / artist / playlist page."""
+        img = await cover.fetch(image_url(Item("album", title, data=data)), self.http)
+        return {"image": img, "title": title, "lines": lines}
 
     # ── Details and album ──────────────────────────────────────
     def action_details(self) -> None:

@@ -23,6 +23,7 @@ for every Premium account the desktop app works for.
 - Six cover styles: `halfblocks`, `pixels`, `ascii`, `ascii-color`, `braille`,
   `braille-color`
 - Library (Liked Songs, playlists, albums, artists), search, queue, like
+- Album, artist and playlist pages with cover art and info
 - Synced lyrics from [LRCLIB](https://lrclib.net)
 - Responsive layout: from a single player panel in a small terminal to five
   panes on a full screen
@@ -90,7 +91,7 @@ quit. Quitting with `q` pauses the music.
 | `s` `r` | Shuffle / repeat |
 | `f` | Like / unlike the current track |
 | `/` | Search |
-| `Enter` | Play track / open album, artist or playlist (in search results: details) |
+| `Enter` | Play track / open the album, artist or playlist page (cover, info and tracks); on a track in search results: details |
 | `i` | Details of the selected item: cover, info and actions |
 | `o` | Go to the album of the selected track (or of the current track) |
 | `Backspace` `Esc` | Back |
