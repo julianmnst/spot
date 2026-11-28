@@ -24,6 +24,7 @@ CACHE_DIR = Path(os.environ.get("XDG_CACHE_HOME", _home / ".cache")) / "spot"
 
 TOKEN_FILE = STATE_DIR / "token.json"
 PID_FILE = STATE_DIR / "spot.pid"
+LAST_CONTEXT = STATE_DIR / "last_context.json"   # what spot last started playing
 THEME_FILE = CONFIG_DIR / "theme.json"   # written by theme-set
 COVER_CACHE = CACHE_DIR / "covers"
 

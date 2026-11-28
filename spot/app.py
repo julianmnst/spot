@@ -1,6 +1,7 @@
 """spot — Textual app."""
 
 import asyncio
+import json
 import os
 import signal
 
@@ -14,7 +15,7 @@ from textual.widgets import DataTable, Input, OptionList, Static
 
 from spot import backend, cover, lyrics, settings, theme
 from spot.api import Api, SpotifyError
-from spot.config import PID_FILE
+from spot.config import LAST_CONTEXT, PID_FILE
 from spot.mpris import Mpris
 from spot.nowplaying import NowPlaying
 from spot.panes import (Item, Items, Library, Lyrics, Queue, album_item, artist_item,
@@ -359,7 +360,50 @@ class SpotApp(App):
             return
         self.query_one(Library).set_library(playlists, albums, artists)
         if not self.view:
+            self.initial_view()
+
+    @work(exclusive=True, group="initial")
+    async def initial_view(self) -> None:
+        """At startup show where the current track comes from: the list spot last
+        played it from if it is still in it, else its album, else Liked Songs."""
+        for _ in range(16):
+            if self.current_track:
+                break
+            await asyncio.sleep(0.5)
+        if not self.current_track:
             self.open_item(Item("liked", "Liked Songs", uri="liked"), push=False, focus=False)
+            return
+        uri = f"spotify:track:{self.current_track}"
+        try:
+            saved = json.loads(LAST_CONTEXT.read_text())
+        except (OSError, ValueError):
+            saved = {}
+        if uri in saved.get("uris", []) and saved.get("origin"):
+            self.play_context = {"name": saved.get("name", ""), "uris": saved["uris"]}
+            self.load_track(self.current_track, self.np.state.art_url)   # position in that list
+            self.open_item(Item(**saved["origin"]), push=False, focus=False)
+            return
+        try:
+            album = (await self.api.track(self.current_track)).get("album")
+        except SpotifyError:
+            album = None
+        if album:
+            self.open_item(album_item(album), push=False, focus=False)
+        else:
+            self.open_item(Item("liked", "Liked Songs", uri="liked"), push=False, focus=False)
+
+    def save_context(self) -> None:
+        origin: Item | None = self.view.get("origin")
+        if not origin or not self.play_context.get("uris"):
+            LAST_CONTEXT.unlink(missing_ok=True)
+            return
+        data = {k: origin.data.get(k) for k in ("id", "uri", "name", "artists", "release_date")} \
+            if origin.kind == "album" else {}
+        LAST_CONTEXT.write_text(json.dumps({
+            "name": self.play_context["name"], "uris": self.play_context["uris"],
+            "origin": {"kind": origin.kind, "name": origin.name, "sub": origin.sub, "extra": origin.extra,
+                       "uri": origin.uri, "id": origin.id, "data": data},
+        }))
 
     def show_view(self, view: dict, focus: bool = True) -> None:
         self.view = view
@@ -405,6 +449,7 @@ class SpotApp(App):
         except SpotifyError as e:
             self.notify(str(e), severity="error")
             return
+        view["origin"] = item
         if push and self.view:
             self.history.append(self.view)
         self.show_view(view, focus)
@@ -448,6 +493,7 @@ class SpotApp(App):
         except SpotifyError as e:
             self.notify(f"Could not play: {e}", severity="error")
             return
+        self.save_context()
         self.current_track = ""      # force reload of track info with the new context
         await asyncio.sleep(0.6)
         await self.poll()
