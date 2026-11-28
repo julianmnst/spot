@@ -86,6 +86,8 @@ Vim + arrows, both always work.
 | `s` `r` | Shuffle / repeat |
 | `f` | Like / unlike current track |
 | `a` | Add selected track to queue |
+| `i` | Details: cover, info and actions (Enter opens it in search results) |
+| `o` | Go to the album of the selected / current track |
 | `1` `2` `3` `4` | Library / Tracks / Lyrics / Queue (shown alone if it does not fit) |
 | `0` | Player only on/off |
 | `c` | Next cover style |

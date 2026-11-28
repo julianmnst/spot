@@ -129,11 +129,15 @@ class Api:
     async def search(self, q: str, types: str = "track,album,artist,playlist", limit: int = 20) -> dict:
         return await self.get("/search", q=q, type=types, limit=limit)
 
-    async def artist_top_tracks(self, artist_id: str) -> list:
-        return (await self.get(f"/artists/{artist_id}/top-tracks")).get("tracks", [])
+    async def artist_top_tracks(self, artist_id: str, name: str, limit: int = 10) -> list:
+        """/artists/{id}/top-tracks is 403 for development-mode apps: use search."""
+        r = await self.search(f'artist:"{name}"', types="track", limit=10)
+        tracks = [t for t in (r.get("tracks") or {}).get("items", [])
+                  if t and any(a.get("id") == artist_id for a in t.get("artists", []))]
+        return tracks[:limit]
 
     async def artist_albums(self, artist_id: str) -> list:
-        return await self.get_all(f"/artists/{artist_id}/albums", limit=50, max_items=200,
+        return await self.get_all(f"/artists/{artist_id}/albums", limit=10, max_items=100,  # max 10 per page now
                                   include_groups="album,single")
 
     # ── Library ────────────────────────────────────────────────
