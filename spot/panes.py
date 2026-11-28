@@ -9,6 +9,7 @@ from textual.widgets import DataTable, OptionList, Static
 from textual.widgets.option_list import Option
 
 from spot.nowplaying import fmt_time
+from spot.textfit import clean
 
 VIM_LIST = [
     Binding("j", "cursor_down", show=False),
@@ -29,6 +30,9 @@ class Item:
     uri: str = ""
     id: str = ""
     data: dict = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        self.name, self.sub = clean(self.name), clean(self.sub)
 
 
 def track_item(t: dict) -> Item:
@@ -179,6 +183,8 @@ class Lyrics(VerticalScroll, can_focus=True):
         yield self.body
 
     def set_lyrics(self, synced: list[tuple[float, str]], plain: str, message: str = "") -> None:
+        synced = [(ts, clean(line)) for ts, line in synced]
+        plain = clean(plain)
         self.synced, self.plain, self.active = synced, plain, -1
         if message:
             self.body.update(Text(message, style="dim"))
@@ -227,8 +233,8 @@ class Queue(OptionList):
         width = max(self.size.width - 6, 10)
         for i, t in enumerate(tracks[:50]):
             label = Text(no_wrap=True, overflow="ellipsis")
-            label.append(t.get("name", ""))
-            artists = ", ".join(a["name"] for a in t.get("artists", []))
+            label.append(clean(t.get("name", "")))
+            artists = clean(", ".join(a["name"] for a in t.get("artists", [])))
             if artists:
                 label.append(f"  {artists}", style="dim")
             label.truncate(width, overflow="ellipsis")

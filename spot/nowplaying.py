@@ -5,6 +5,7 @@ from textual.widget import Widget
 
 from spot import cover, theme
 from spot.mpris import State
+from spot.textfit import clean
 
 
 def fmt_time(s: float) -> str:
@@ -49,7 +50,7 @@ class NowPlaying(Widget, can_focus=True):
                     Text("Press / to search, 1 for your library", style=c("muted"))]
 
         def line(text: str, style: str) -> Text:
-            t = Text(text, style=style, no_wrap=True, overflow="ellipsis")
+            t = Text(clean(text), style=style, no_wrap=True, overflow="ellipsis")
             t.truncate(max(width, 1), overflow="ellipsis")
             return t
 
