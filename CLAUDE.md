@@ -17,7 +17,9 @@ the design decisions. This repo is PUBLIC.
   talks JSON lines to `spot/bridge.ps1`). Never read it from the
   Web API `/me/player`: it can be frozen for the desktop device.
 - Spotify Web API limits for development-mode apps: `/playlists/{id}/items` only
-  works for playlists the user owns (`/tracks` is 403); liking uses `/me/library`.
+  works for playlists the user owns (`/tracks` is 403); liking uses `/me/library`;
+  `/artists/{id}/top-tracks` and `related-artists` are 403 (top tracks come from
+  search); `/artists/{id}/albums` rejects `limit` above 10.
   Some endpoints answer 200 with a non-JSON body (`Api.request` handles it).
 - **Text must measure the same in Rich and the terminal**: pass every displayed
   name through `textfit.clean()` (joined emoji break borders in Alacritty).

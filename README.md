@@ -64,6 +64,7 @@ for every Premium account the desktop app works for.
 - Six cover styles: `halfblocks`, `pixels`, `ascii`, `ascii-color`, `braille`,
   `braille-color`
 - Library (Liked Songs, playlists, albums, artists), search, queue, like
+- Album, artist and playlist pages with cover art and info
 - Synced lyrics from [LRCLIB](https://lrclib.net)
 - Responsive layout: from a single player panel in a small terminal to five
   panes on a full screen
@@ -90,7 +91,9 @@ quit. Quitting with `q`, or closing the terminal, pauses the music.
 | `s` `r` | Shuffle / repeat |
 | `f` | Like / unlike the current track |
 | `/` | Search |
-| `Enter` | Play track / open album, artist or playlist |
+| `Enter` | Play track / open the album, artist or playlist page (cover, info and tracks); on a track in search results: details |
+| `i` | Details of the selected item: cover, info and actions |
+| `o` | Go to the album of the selected track (or of the current track) |
 | `Backspace` `Esc` | Back |
 | `a` | Add the selected track to the queue |
 | `j` `k` / `↓` `↑` | Move in a list |
@@ -155,6 +158,8 @@ These come from the Spotify Web API for apps in development mode:
 
 - The track list of playlists you do not own is not available. They still play,
   and the player shows what is playing.
+- An artist's top tracks endpoint is blocked; spot finds popular tracks with a
+  search instead. Artist albums can only be fetched 10 at a time.
 - The Web API player state is not used: it can be stale for the desktop app.
   Everything about the current track comes from the system: MPRIS on Linux,
   Windows media controls on Windows and WSL.

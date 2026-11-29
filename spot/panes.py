@@ -119,6 +119,7 @@ class Library(OptionList):
 class Items(DataTable):
     BINDINGS = VIM_LIST + [
         Binding("a", "app.queue_add", "add to queue", show=False),
+        Binding("i", "app.details", "details", show=False),
         Binding("backspace,escape", "app.back", "back", show=False),
     ]
 

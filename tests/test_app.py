@@ -6,6 +6,8 @@ from spot import auth, lyrics, settings
 from spot.api import SpotifyError
 from spot.app import SpotApp
 from spot.config import REDIRECT_URI
+from spot.details import Details
+from spot.pagehead import PageHeader
 from spot.panes import Items
 from spot.player import PlayerError, Problem
 from spot.setup import SetupScreen
@@ -83,6 +85,19 @@ async def test_play_finds_the_device_again_after_spotify_restarts():
         app.api.play_error = SpotifyError("404 Device not found", 404)
         await app.play_track(app.query_one(Items).items[1])
         assert len([c for c in app.api.calls if c[0] == "play"]) == 2
+
+
+async def test_pages_and_details():
+    app = make()
+    async with app.run_test(size=(183, 48)) as pilot:
+        await until(pilot, lambda: app.query_one(Items).items and app.current_track)
+        app.query_one(Items).focus()
+        await pilot.press("i")
+        await until(pilot, lambda: isinstance(app.screen, Details))
+        await pilot.press("escape")
+        await until(pilot, lambda: not isinstance(app.screen, Details))
+        await pilot.press("o")
+        await until(pilot, lambda: app.query_one(PageHeader).title == "Album")
 
 
 async def test_player_problem_is_explained_and_retried():

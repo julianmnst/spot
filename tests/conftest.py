@@ -113,6 +113,9 @@ class FakeApi:
             error, self.play_error = self.play_error, None
             raise error
 
+    async def get(self, path, **params):
+        return {**TRACKS[0]["album"], "label": "Label", "tracks": {"items": TRACKS}}
+
     async def me(self):
         return {"id": "me"}
 
