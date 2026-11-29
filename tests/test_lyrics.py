@@ -3,7 +3,7 @@ from textual.app import App
 
 from spot.panes import Lyrics
 
-LINES = [(float(i * 3), f"line {i} " + "word " * (i % 4 * 8)) for i in range(40)]      # some wrap, some do not
+LINES = [(float(i * 3), f"line {i} " + ("日本 " if i % 5 == 0 else "word ") * (i % 4 * 8)) for i in range(40)]      # some wrap, some do not
 
 
 class Host(App):

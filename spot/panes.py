@@ -10,9 +10,9 @@ from textual.containers import VerticalScroll
 from textual.widgets import DataTable, OptionList, Static
 from textual.widgets.option_list import Option
 
-from spot import minis
+from spot import big, minis
 from spot.nowplaying import fmt_time
-from spot.textfit import clean
+from spot.textfit import clean, wrap
 
 VIM_LIST = [
     Binding("j", "cursor_down", show=False),
@@ -64,8 +64,8 @@ def _clip(s: str, width: int, style: str = "") -> Text:
     return t
 
 
-def _minis_on(widget) -> bool:
-    return bool(getattr(widget.app, "minis", None)) and widget.app.minis.enabled
+def _minis_on(widget, kind: str) -> bool:
+    return bool(getattr(widget.app, "minis", None)) and widget.app.minis.wanted(kind)
 
 
 def _placeholder(widget) -> str:
@@ -73,7 +73,7 @@ def _placeholder(widget) -> str:
 
 
 def _mini_label(widget, data: dict, name: str, sub: str, width: int) -> Text:
-    width -= minis.COLS + 1
+    width -= minis.COLS + 2
     return minis.beside(widget.app.minis.get(minis.url_of(data)),
                         [_clip(name, width), _clip(sub, width, "dim")], _placeholder(widget))
 
@@ -102,7 +102,7 @@ class Library(OptionList):
                 self.highlighted = keep
 
     def _label(self, it: Item, width: int) -> Text:
-        if _minis_on(self):
+        if _minis_on(self, it.kind):
             sub = it.sub if it.kind != "playlist" else " · ".join(x for x in (it.sub, it.extra) if x)
             return _mini_label(self, it.data, " ".join(it.name.split()), sub, width)
         label = it.name if it.kind != "album" else f"{it.name} · {it.sub}"
@@ -186,7 +186,7 @@ class Items(DataTable):
     def set_items(self, items: list[Item], keep_cursor: bool = False) -> None:
         self.items = items
         cursor = self.cursor_row if keep_cursor else 0
-        on = _minis_on(self) and minis.worth_it(items)
+        on = any(_minis_on(self, it.kind) for it in items) and minis.worth_it(items)
         if on != self.minis:
             self.minis = on
             self._build_columns()
@@ -201,11 +201,13 @@ class Items(DataTable):
         for i, it in enumerate(items):
             title = self._fit(it.name, tw, "bold" if it.kind != "track" else "")
             cells = [self._mark(it), title, self._fit(it.sub, bw, "dim"), Text(it.extra, style="dim", justify="right")]
-            if on:
+            tall = on and _minis_on(self, it.kind)
+            if tall:
                 album = (it.data.get("album") or {}).get("name", "") if it.kind == "track" else it.kind.capitalize()
                 cells[1] = Text("\n", no_wrap=True).join([title, self._fit(clean(album), tw, "dim")])
-                cells.insert(1, self._art(None))
-            self.add_row(*cells, key=str(i), height=minis.ROWS if on else 1)
+            if on:
+                cells.insert(1, self._art(None) if tall else Text(""))
+            self.add_row(*cells, key=str(i), height=minis.HEIGHT if tall else 1)
         self.move_cursor(row=min(cursor or 0, max(0, len(items) - 1)))
         self.call_after_refresh(self.refresh_minis)
 
@@ -216,9 +218,12 @@ class Items(DataTable):
         """Only the rows in sight (and some more): a list can have hundreds of covers."""
         if not self.minis or not self.items:
             return
-        first = int(self.scroll_y) // minis.ROWS
-        seen = self.size.height // minis.ROWS
-        for i in range(max(0, first - seen), min(len(self.items), first + 2 * seen + 1)):
+        seen, y = max(self.size.height, 1), 0
+        for i, it in enumerate(self.items):
+            at, tall = y, _minis_on(self, it.kind)
+            y += minis.HEIGHT if tall else 1
+            if not tall or not self.scroll_y - seen <= at <= self.scroll_y + 2 * seen:
+                continue
             pixels = self.app.minis.get(minis.url_of(self.items[i].data))
             if pixels is not None and self._drawn.get(i) is not pixels:
                 self._drawn[i] = pixels
@@ -271,6 +276,8 @@ class Lyrics(VerticalScroll, can_focus=True):
         self.active = -1
         self.accent = "#7e9cd8"
         self.centered = False
+        self.want_big = True
+        self.big = False                       # drawn with big letters right now
         self.body = Static("")
         self._rows: list[list[Text]] = []      # wrapped rows of each line
         self._offsets: list[int] = []          # first row of each line
@@ -307,15 +314,22 @@ class Lyrics(VerticalScroll, can_focus=True):
         """Wrap here instead of leaving it to the widget: the row of each line has to be known."""
         self._width = max(self.size.width - 2, 8)
         self._height = max(self.size.height, 1)
+        self.big = self.want_big and self.centered and self._width >= 50 and self._height >= 12
         self._rows, self._offsets, n = [], [], 0
         for _, line in self.synced:
-            text = Text(line or "♪")
-            rows = list(text.wrap(self.app.console, self._width)) or [Text("♪")]
-            for row in rows:
-                row.rstrip()
+            rows: list[Text] = []
+            for part in self._wrap(line or "♪"):
+                if self.big and big.supported(part):
+                    rows += [Text(r) for r in big.render(part)]
+                else:
+                    rows.append(Text(part))
             self._rows.append(rows)
             self._offsets.append(n)
             n += len(rows) + (1 if self.centered else 0)
+
+    def _wrap(self, line: str) -> list[str]:
+        fits_big = self.big and big.supported(line)
+        return (wrap(line, self._width, big.width) if fits_big else wrap(line, self._width)) or ["♪"]
 
     def _draw(self) -> None:
         pad = self._height // 2                # room to have the first and last line in the middle
@@ -408,7 +422,7 @@ class Queue(OptionList):
     def _label(self, t: dict) -> Text:
         width = max(self.size.width - 6, 10)
         name, artists = clean(t.get("name", "")), clean(", ".join(a["name"] for a in t.get("artists", [])))
-        if _minis_on(self):
+        if _minis_on(self, "track"):
             return _mini_label(self, t, name, artists, width)
         label = Text(no_wrap=True, overflow="ellipsis")
         label.append(name)

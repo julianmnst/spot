@@ -67,6 +67,7 @@ for every Premium account the desktop app works for.
 - Album, artist and playlist pages with cover art and info
 - Synced lyrics from [LRCLIB](https://lrclib.net), with a lyrics mode
 - Images ready for Instagram stories, copied to the clipboard
+- The whole app takes its colors from the cover
 - Miniature covers in lists
 - Responsive layout: from a single player panel in a small terminal to five
   panes on a full screen
@@ -104,7 +105,9 @@ quit. Quitting with `q`, or closing the terminal, pauses the music.
 | `0` | Player only on/off |
 | `c` | Next cover style |
 | `v` | Lyrics mode: the player and big synced lyrics |
-| `m` | Miniature covers in lists on/off |
+| `b` | Letters of lyrics mode: twice the size or normal |
+| `t` | Take the colors of the app from the cover, or from the theme |
+| `m` | Miniature covers: albums, artists and playlists / tracks too / off |
 | `y` | Share: a 1080x1920 image of what is playing, copied to the clipboard and saved in `Pictures/spot` (with the lyrics, in lyrics mode) |
 | `Y` | Same with the whole window |
 | `q` | Quit |
@@ -124,7 +127,9 @@ quit. Quitting with `q`, or closing the terminal, pauses the music.
 ```toml
 client_id = "your-client-id"
 cover_style = "halfblocks"   # halfblocks | pixels | ascii | ascii-color | braille | braille-color
-miniatures = true            # small covers in lists
+miniatures = "some"          # some (albums, artists, playlists) | all (tracks too) | off
+cover_colors = true          # the app takes the colors of the cover
+big_lyrics = true            # letters at twice the size in lyrics mode
 player = "auto"              # auto | windows | linux: WSL can use either Spotify app
 ```
 
@@ -141,7 +146,10 @@ file changes, so a theme switcher script can write it. Hex colors without `#`:
  "yellow": "e6c384", "red": "e46876", "sel": "2d4f67"}
 ```
 
-Without the file spot uses Kanagawa colors.
+Without the file spot uses Kanagawa colors. They show when `cover_colors` is off.
+
+Big lyrics and miniatures use sextant characters. Windows Terminal, kitty, WezTerm,
+foot, Ghostty and Alacritty have them; elsewhere turn them off with `b` and `m`.
 
 ### Hyprland
 

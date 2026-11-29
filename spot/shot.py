@@ -15,14 +15,16 @@ from rich.segment import Segment
 from rich.style import Style
 from rich.text import Text
 
-from spot import cover
+from spot import big, cover
 from spot.env import is_wsl
-from spot.textfit import clean
+from spot.textfit import wrap
 
 FONTS = Path(__file__).with_name("fonts")
 RGB = tuple[int, int, int]
 STORY = (1080, 1920)
 CELL = (20, 40)          # card cell: 54 x 48 cells make the whole card
+LYRIC_CELL = (25, 50)    # lyrics are larger
+LYRIC_COLS, LYRIC_ROWS = 33, 9
 
 
 def rgb(hex_color: str) -> RGB:
@@ -105,6 +107,12 @@ def _shape(d: ImageDraw.ImageDraw, ch: str, x: int, y: int, w: int, h: int, fg: 
             if bits >> i & 1:
                 cx, cy = x + w * (2 * dx + 1) / 4, y + h * (2 * dy + 1) / 8
                 d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=fg)
+    elif (bits := big.sextant_bits(ch)) is not None:
+        for i in range(6):
+            if bits >> i & 1:
+                dx, dy = i % 2, i // 2
+                d.rectangle((x + dx * w // 2, y + dy * h // 3, x + (dx + 1) * w // 2 - 1, y + (dy + 1) * h // 3 - 1),
+                            fill=fg)
     else:
         return False
     return True
@@ -179,30 +187,6 @@ def _segments(t: Text) -> list[Segment]:
     return [Segment(ch, s) for ch, s in zip(t.plain, styles)]
 
 
-def wrap(text: str, width: int) -> list[str]:
-    """By words, measuring cells (Japanese takes two per character and has no spaces)."""
-    lines, line = [], ""
-    for word in clean(text).split():
-        while True:
-            joined = f"{line} {word}" if line else word
-            if cell_len(joined) <= width:
-                line = joined
-                break
-            if line:
-                lines.append(line)
-                line = ""
-                continue
-            n = 0
-            while n < len(word) and cell_len(word[:n + 1]) <= width:
-                n += 1
-            n = max(n, 1)
-            lines.append(word[:n])
-            word = word[n:]
-            if not word:
-                break
-    return lines + ([line] if line else [])
-
-
 def lyric_rows(synced: list[tuple[float, str]], active: int, width: int, height: int, pal: dict) -> list[Text]:
     """The current line in the middle, with what comes before and after."""
     rows: list[Text] = []
@@ -234,10 +218,9 @@ def card(image: Image.Image | None, info: list[Text], lyrics: list[Text], pal: d
     left = Segment(" " * ((cols - inner) // 2))
     body.append([])
     body += [[left, *_segments(t)] for t in info]
+    words_at = len(body) + 1
     if lyrics:
-        body.append([])
-        for t in lyrics:
-            body.append([Segment(" " * ((cols - cell_len(t.plain)) // 2)), *_segments(t)])
+        body += [[]] * (1 + -(-len(lyrics) * LYRIC_CELL[1] // h))
     body.append([])
 
     total = len(body) + 2
@@ -249,4 +232,7 @@ def card(image: Image.Image | None, info: list[Text], lyrics: list[Text], pal: d
     frame.append([Segment("└" + "─" * (cols - 2) + "┘", edge)])
     draw_rows(img, frame, rgb(pal["fg"]), CELL, (x0, y0))
     draw_rows(img, body, rgb(pal["fg"]), CELL, (x0, y0 + h))
+    for i, t in enumerate(lyrics):
+        x = (STORY[0] - cell_len(t.plain) * LYRIC_CELL[0]) // 2
+        draw_rows(img, [_segments(t)], rgb(pal["fg"]), LYRIC_CELL, (x, y0 + h * (1 + words_at) + i * LYRIC_CELL[1]))
     return img

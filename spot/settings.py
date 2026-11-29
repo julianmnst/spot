@@ -14,8 +14,12 @@ DEFAULTS = {
     "cover_style": "halfblocks",
     # Which Spotify app to use: auto | windows | linux (only matters in WSL)
     "player": "auto",
-    # Small covers in lists
-    "miniatures": True,
+    # Small covers in lists: some (albums, artists, playlists) | all (tracks too) | off
+    "miniatures": "some",
+    # Colors of the app from the cover of what is playing
+    "cover_colors": True,
+    # Letters at twice the size in lyrics mode
+    "big_lyrics": True,
 }
 
 HEADER = """# spot settings
@@ -23,7 +27,9 @@ HEADER = """# spot settings
 # cover_style: halfblocks | pixels | ascii | ascii-color | braille | braille-color
 #   (press c in spot to cycle through them; the choice is saved here)
 # player: auto | windows | linux (which Spotify app WSL uses; auto is the Windows one)
-# miniatures: true | false (small covers in lists; press m in spot)
+# miniatures: some | all | off (small covers in lists; press m in spot)
+# cover_colors: true | false (the app takes the colors of the cover; press t in spot)
+# big_lyrics: true | false (letters at twice the size in lyrics mode; press b in spot)
 """
 
 

@@ -9,7 +9,7 @@ from spot.app import SpotApp
 from spot.config import REDIRECT_URI
 from spot.details import Details
 from spot.pagehead import PageHeader
-from spot.panes import Items, track_item
+from spot.panes import Items, album_item, track_item
 from spot.player import PlayerError, Problem
 from spot.setup import SetupScreen
 
@@ -142,17 +142,45 @@ async def test_miniatures(monkeypatch):
         await until(pilot, lambda: app.query_one(Items).items and app.current_track)
         items = app.query_one(Items)
         assert not items.minis                                   # an album: one cover for all
-        items.set_items([track_item(t) for t in songs])
-        assert items.minis and items.get_row_height("0") == 2
-        red = lambda: "rgb(200,30,30)" in str(items.get_cell("0", "art").spans)
-        await until(pilot, red)
-        items.mark_playing("spotify:track:s3")
+        albums = [album_item({**t["album"], "id": t["id"]}) for t in songs[:3]]
+        items.set_items([track_item(t) for t in songs] + albums)
+        assert items.minis and items.get_row_height("0") == 1 and items.get_row_height("30") == 3
+        red = lambda key: "rgb(200,30,30)" in str(items.get_cell(key, "art").spans)
+        await until(pilot, lambda: red("31"))
+        assert not red("0")
+        await pilot.press("m")                                   # tracks too
+        await until(pilot, lambda: items.get_row_height("0") == 3)
+        await until(pilot, lambda: red("0"))
+        assert settings.load()["miniatures"] == "all"
         await pilot.press("m")
-        await until(pilot, lambda: not items.minis and items.get_row_height("0") == 1)
-        assert settings.load()["miniatures"] is False
+        await until(pilot, lambda: not items.minis and items.get_row_height("30") == 1)
         await pilot.press("m")
-        await until(pilot, lambda: items.minis)
-        await until(pilot, red)
+        await until(pilot, lambda: items.get_row_height("30") == 3)
+
+
+async def test_colors_follow_the_cover(monkeypatch):
+    from spot import theme
+    images = {"red": Image.new("RGB", (64, 64), (200, 30, 30)), "blue": Image.new("RGB", (64, 64), (30, 60, 210))}
+
+    async def art(url, *a):
+        return images.get(url)
+
+    monkeypatch.setattr(app_module.cover, "fetch", art)
+    monkeypatch.setitem(TRACKS[0]["album"], "images", [{"url": "red"}])
+    monkeypatch.setitem(TRACKS[1]["album"], "images", [{"url": "blue"}])
+    app = make()
+    base = theme.load()
+    async with app.run_test(size=(183, 48)) as pilot:
+        await until(pilot, lambda: app.np.pal["a1"] != base["a1"])
+        red = dict(app.np.pal)
+        assert app.screen.styles.background.hex.lower() == "#" + red["bg"]
+        app.player.song = TRACKS[1]
+        await until(pilot, lambda: app.np.pal["a1"] not in (base["a1"], red["a1"]))
+        await pilot.press("t")
+        await until(pilot, lambda: app.np.pal == base)
+        assert app.screen.styles.background.hex.lower() == "#" + base["bg"]
+        await pilot.press("t")
+        await until(pilot, lambda: app.np.pal != base)
 
 
 async def test_player_problem_is_explained_and_retried():

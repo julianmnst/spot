@@ -16,7 +16,7 @@ from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.widgets import DataTable, Input, OptionList, Static
 
-from spot import __version__, auth, cover, env, lyrics, minis, player, resolve, settings, share, shot, theme
+from spot import __version__, auth, cover, env, lyrics, minis, palette, player, resolve, settings, share, shot, theme
 from spot.api import Api, SpotifyError
 from spot.details import Details, image_url
 from spot.pagehead import PageHeader
@@ -86,6 +86,8 @@ class SpotApp(App):
         Binding("o", "open_album", "go to album"),
         Binding("v", "lyrics_mode", "lyrics mode"),
         Binding("m", "miniatures", "miniatures"),
+        Binding("b", "big_lyrics", "big lyrics"),
+        Binding("t", "cover_colors", "colors from the cover"),
         Binding("y", "share('story')", "share image"),
         Binding("Y", "share('window')", "copy window", show=False),
         Binding("0", "pane('nowplaying')", show=False),
@@ -105,6 +107,9 @@ class SpotApp(App):
         self.player = system_player or player.create(self.settings["player"])
         self.force_setup = force_setup
         self.http = httpx.AsyncClient()
+        self.cover_colors = True
+        self.palette_of = None                # the cover the colors come from
+        self.palette: dict = {}
         self.minis = minis.Minis(self.http, self.minis_ready)
         self.minis_timer = None
         self.current_key = ""                 # what is playing, as the system reports it
@@ -145,7 +150,7 @@ class SpotApp(App):
     def hints(self) -> Text:
         t = Text()
         for key, label in [("space", "play"), ("n/p", "next/prev"), ("/", "search"), ("1-4", "panes"), ("0", "player"),
-                           ("v", "lyrics"), ("m", "covers"), ("y", "share"), ("i", "info"), ("o", "album"), ("a", "queue"), ("f", "like"), ("s/r", "shuffle/repeat"), ("q", "quit")]:
+                           ("v", "lyrics"), ("t", "colors"), ("m", "covers"), ("y", "share"), ("i", "info"), ("o", "album"), ("a", "queue"), ("f", "like"), ("s/r", "shuffle/repeat"), ("q", "quit")]:
             t.append(key, "bold")
             t.append(f" {label}  ")
         return t
@@ -302,7 +307,7 @@ class SpotApp(App):
         pal, image, style = dict(np.pal), np.image, np.cover_style
         if kind == "story":
             pane = self.query_one(Lyrics)
-            words = shot.lyric_rows(pane.synced, pane.active, 40, 11, pal) if self.lyrics_mode and pane.synced else []
+            words = shot.lyric_rows(pane.synced, pane.active, shot.LYRIC_COLS, shot.LYRIC_ROWS, pal) if self.lyrics_mode and pane.synced else []
             info = np.info_lines(40)
             draw = lambda: shot.card(image, info, words, pal, style)
         else:
@@ -346,13 +351,16 @@ class SpotApp(App):
 
     # ── Theme ──────────────────────────────────────────────────
     def apply_theme(self) -> None:
-        colors = theme.load()
+        colors = self.colors()
         self.np.pal = colors
         self.query_one(Lyrics).accent = "#" + colors["a1"]
         self.register_theme(theme.to_textual(colors))
         self.theme = "spot"
         self.refresh_css()
         self.np.refresh()
+        self.query_one(PageHeader).refresh()
+        if self.query_one(Lyrics).synced:
+            self.query_one(Lyrics)._draw()
 
     def watch_theme_file(self) -> None:
         if self.closing():
@@ -383,12 +391,21 @@ class SpotApp(App):
         for screen in self.screen_stack:
             if isinstance(screen, Details):
                 screen.run_worker(screen.load(), exclusive=True)
-        on = self.settings.get("miniatures", True) is not False
-        if on != self.minis.enabled:
-            self.minis.enabled = on
+        mode = minis.mode(self.settings.get("miniatures"))
+        if mode != self.minis.mode:
+            self.minis.mode = mode
             items = self.query_one(Items)
             items.set_items(items.items, keep_cursor=True)
             self.refresh_minis()
+        words = self.query_one(Lyrics)
+        want = self.settings.get("big_lyrics", True) is not False
+        if want != words.want_big:
+            words.want_big = want
+            words.on_resize()
+        want = self.settings.get("cover_colors", True) is not False
+        if want != self.cover_colors:
+            self.cover_colors = want
+            self.apply_theme()
 
     def minis_ready(self) -> None:
         if self.minis_timer is None:           # they come in bursts: redraw once for all
@@ -401,12 +418,40 @@ class SpotApp(App):
         for pane in (Library, Items, Queue):
             self.query_one(pane).refresh_minis()
 
-    def action_miniatures(self) -> None:
-        self.settings["miniatures"] = not self.minis.enabled
+    def change_setting(self, key: str, value, message: str) -> None:
+        self.settings[key] = value
         settings.save(self.settings)
         self.settings_mtime = self._settings_mtime()
         self.apply_settings()
-        self.notify(f"Miniatures {'on' if self.minis.enabled else 'off'}", timeout=2)
+        self.notify(message, timeout=2)
+
+    def action_miniatures(self) -> None:
+        new = minis.MODES[(minis.MODES.index(self.minis.mode) + 1) % len(minis.MODES)]
+        self.change_setting("miniatures", new, {"some": "Miniatures: albums, artists and playlists",
+                                                "all": "Miniatures: tracks too", "off": "Miniatures: off"}[new])
+
+    def action_big_lyrics(self) -> None:
+        on = not self.query_one(Lyrics).want_big
+        self.change_setting("big_lyrics", on, f"Big lyrics {'on' if on else 'off'}"
+                            + ("" if self.lyrics_mode else " (v shows them)"))
+
+    def action_cover_colors(self) -> None:
+        on = not self.cover_colors
+        self.change_setting("cover_colors", on, f"Colors from the cover {'on' if on else 'off'}")
+
+    def colors(self) -> dict:
+        base = theme.load()
+        if not self.cover_colors or self.np.image is None:
+            return base
+        if self.palette_of is not self.np.image:
+            self.palette_of, self.palette = self.np.image, palette.from_image(self.np.image, base)
+        return {**base, **self.palette}
+
+    def follow_cover(self) -> None:
+        """The cover changed: so do the colors."""
+        if self.cover_colors and not self.closing() and self.palette_of is not self.np.image \
+                and self.np.image is not None:
+            self.apply_theme()
 
     def action_cycle_cover(self) -> None:
         cur = self.np.cover_style
@@ -520,6 +565,7 @@ class SpotApp(App):
     def tick(self) -> None:
         if self.closing():
             return
+        self.follow_cover()
         self.np.refresh()
 
     def tick_lyrics(self) -> None:
