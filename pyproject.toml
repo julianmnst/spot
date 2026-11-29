@@ -26,7 +26,7 @@ build-backend = "setuptools.build_meta"
 packages = ["spot"]
 
 [tool.setuptools.package-data]
-spot = ["bridge.ps1"]
+spot = ["*.ps1", "fonts/*"]
 
 [tool.setuptools.dynamic]
 version = { attr = "spot.__version__" }

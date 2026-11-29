@@ -16,7 +16,7 @@ from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.widgets import DataTable, Input, OptionList, Static
 
-from spot import __version__, auth, cover, env, lyrics, player, resolve, settings, theme
+from spot import __version__, auth, cover, env, lyrics, minis, player, resolve, settings, share, shot, theme
 from spot.api import Api, SpotifyError
 from spot.details import Details, image_url
 from spot.pagehead import PageHeader
@@ -29,6 +29,7 @@ from spot.player import PlayerError
 from spot.setup import SetupScreen
 
 WIDE = 140             # columns: above this, all panes side by side
+LYRICS_SIDE_BY_SIDE = 100   # columns: lyrics mode puts the player beside the lyrics, else above
 STACK_MIN_HEIGHT = 36  # rows: below this (and not wide), only the player is shown
 
 # pane id -> (number key, border title)
@@ -54,7 +55,7 @@ class SpotApp(App):
         background: $background; height: 1fr;
     }
     #panes > *:focus-within, #side > *:focus-within, #panes > *:focus { border: solid $primary; border-title-color: $primary; }
-    #side { border: none; padding: 0; }
+    #panes > #side, #panes > #side:focus-within { border: none; padding: 0; }
     #tracks { height: 1fr; }
     #library { width: 28; }
     #side { width: 38; }
@@ -83,6 +84,10 @@ class SpotApp(App):
         Binding("slash", "search", "search"),
         Binding("c", "cycle_cover", "cover style"),
         Binding("o", "open_album", "go to album"),
+        Binding("v", "lyrics_mode", "lyrics mode"),
+        Binding("m", "miniatures", "miniatures"),
+        Binding("y", "share('story')", "share image"),
+        Binding("Y", "share('window')", "copy window", show=False),
         Binding("0", "pane('nowplaying')", show=False),
         Binding("1", "pane('library')", show=False),
         Binding("2", "pane('items')", show=False),
@@ -100,6 +105,8 @@ class SpotApp(App):
         self.player = system_player or player.create(self.settings["player"])
         self.force_setup = force_setup
         self.http = httpx.AsyncClient()
+        self.minis = minis.Minis(self.http, self.minis_ready)
+        self.minis_timer = None
         self.current_key = ""                 # what is playing, as the system reports it
         self.current_track = ""               # its Spotify id, once known
         self.play_items: list[Item] = []      # tracks of the list spot started
@@ -108,6 +115,7 @@ class SpotApp(App):
         self.me_id = ""
         self.solo: str | None = None          # pane shown alone (when it does not fit)
         self.player_only = False              # 0 toggles: hide every pane but the player
+        self.lyrics_mode = False              # v toggles: only the player and big lyrics
         self.view: dict = {}                  # what Items shows
         self.history: list[dict] = []         # previous views, for back
         self.play_context: dict = {}          # {"name", "uris"} of what spot started
@@ -137,7 +145,7 @@ class SpotApp(App):
     def hints(self) -> Text:
         t = Text()
         for key, label in [("space", "play"), ("n/p", "next/prev"), ("/", "search"), ("1-4", "panes"), ("0", "player"),
-                           ("i", "info"), ("o", "album"), ("a", "queue"), ("f", "like"), ("s/r", "shuffle/repeat"), ("q", "quit")]:
+                           ("v", "lyrics"), ("m", "covers"), ("y", "share"), ("i", "info"), ("o", "album"), ("a", "queue"), ("f", "like"), ("s/r", "shuffle/repeat"), ("q", "quit")]:
             t.append(key, "bold")
             t.append(f" {label}  ")
         return t
@@ -151,6 +159,7 @@ class SpotApp(App):
         self.handle_signals()
         self.set_interval(2, self.watch_theme_file)
         self.set_interval(0.5, self.tick)
+        self.set_interval(0.1, self.tick_lyrics)     # cheap: only redraws when the line changes
         self.api.on_login_expired = self.login_expired
         if self.force_setup or not auth.client_id() or not self.api.token:
             self.np.notice = ["Waiting for the setup…"]
@@ -212,6 +221,8 @@ class SpotApp(App):
     def visible_panes(self) -> list[str]:
         if self.solo:
             return [self.solo]
+        if self.lyrics_mode:
+            return ["nowplaying", "lyrics"]
         if self.player_only:
             return ["nowplaying"]
         w, h = getattr(self, "_dims", (self.size.width, self.size.height))
@@ -234,7 +245,9 @@ class SpotApp(App):
             self.query_one(f"#{pid}").display = pid in vis
         side = self.query_one("#side")
         side.display = "lyrics" in vis or "queue" in vis
-        side.styles.width = "1fr" if self.solo in ("lyrics", "queue") else 38
+        side.styles.width = "1fr" if self.solo in ("lyrics", "queue") or self.lyrics_mode else 38
+        side.styles.height = "1fr"
+        self.query_one(Lyrics).set_centered(self.lyrics_mode and not self.solo)
         # library: ~22% of the window, between 30 and 48 columns
         self.query_one("#library").styles.width = "1fr" if self.solo == "library" else max(30, min(48, int(w * 0.22)))
         np, items = self.query_one("#nowplaying"), self.query_one("#items")
@@ -244,7 +257,11 @@ class SpotApp(App):
             header.show_cover = "nowplaying" not in vis
             header.refresh(layout=True)
         panes = self.query_one("#panes")
-        if self.stacked():
+        if self.lyrics_mode and not self.solo and w < LYRICS_SIDE_BY_SIDE:     # player as a header
+            panes.styles.layout = "vertical"
+            np.styles.width = "1fr"
+            np.styles.height = max(6, min(h * 2 // 5, 18))
+        elif self.stacked():
             panes.styles.layout = "vertical"
             np.styles.width = items.styles.width = "1fr"
             # height where the cover stops growing (it is limited by the width beside the info)
@@ -269,10 +286,43 @@ class SpotApp(App):
     def focus_pane(self, pid: str) -> None:
         (self.query_one(Items) if pid == "items" else self.query_one(f"#{pid}")).focus()
 
+    def action_lyrics_mode(self) -> None:
+        self.lyrics_mode = not self.lyrics_mode or bool(self.solo)
+        self.solo = None
+        self.apply_layout()
+        if self.lyrics_mode:
+            self.focus_pane("lyrics")
+
+    @work(exclusive=True, group="share")
+    async def action_share(self, kind: str) -> None:
+        np = self.np
+        if kind == "story" and not np.state.title:
+            self.notify("Play something first", severity="warning")
+            return
+        pal, image, style = dict(np.pal), np.image, np.cover_style
+        if kind == "story":
+            pane = self.query_one(Lyrics)
+            words = shot.lyric_rows(pane.synced, pane.active, 40, 11, pal) if self.lyrics_mode and pane.synced else []
+            info = np.info_lines(40)
+            draw = lambda: shot.card(image, info, words, pal, style)
+        else:
+            rows, cols = [list(strip) for strip in self.screen._compositor.render_strips()], self.size.width
+            draw = lambda: shot.window(rows, cols, pal)
+        try:
+            copied, where = await asyncio.to_thread(lambda: share.share(draw(), kind))
+        except Exception as e:
+            self.notify(f"Could not make the image: {e}", severity="error")
+            return
+        self.notify(f"Saved in {where}", title="Copied, paste it anywhere" if copied
+                    else "Saved, but not copied" + ("" if env.IS_WINDOWS or env.is_wsl() else " (needs wl-copy or xclip)"),
+                    severity="information" if copied else "warning", timeout=6)
+
     def action_pane(self, pid: str) -> None:
         if pid == "nowplaying":
             if self.solo:
                 self.solo = None              # back from a pane shown alone
+            elif self.lyrics_mode:
+                self.lyrics_mode = False
             else:
                 self.player_only = not self.player_only
             self.apply_layout()
@@ -331,6 +381,28 @@ class SpotApp(App):
         for screen in self.screen_stack:
             if isinstance(screen, Details):
                 screen.run_worker(screen.load(), exclusive=True)
+        on = self.settings.get("miniatures", True) is not False
+        if on != self.minis.enabled:
+            self.minis.enabled = on
+            items = self.query_one(Items)
+            items.set_items(items.items, keep_cursor=True)
+            self.refresh_minis()
+
+    def minis_ready(self) -> None:
+        if self.minis_timer is None:           # they come in bursts: redraw once for all
+            self.minis_timer = self.set_timer(0.3, self.refresh_minis)
+
+    def refresh_minis(self) -> None:
+        self.minis_timer = None
+        for pane in (Library, Items, Queue):
+            self.query_one(pane).refresh_minis()
+
+    def action_miniatures(self) -> None:
+        self.settings["miniatures"] = not self.minis.enabled
+        settings.save(self.settings)
+        self.settings_mtime = self._settings_mtime()
+        self.apply_settings()
+        self.notify(f"Miniatures {'on' if self.minis.enabled else 'off'}", timeout=2)
 
     def action_cycle_cover(self) -> None:
         cur = self.np.cover_style
@@ -439,6 +511,8 @@ class SpotApp(App):
 
     def tick(self) -> None:
         self.np.refresh()
+
+    def tick_lyrics(self) -> None:
         self.query_one(Lyrics).update_position(self.np.state.position)
 
     async def load_track(self, track_id: str, art_url: str) -> None:
@@ -846,6 +920,7 @@ class SpotApp(App):
             self.notify(str(e), severity="error")
 
     async def action_quit_spot(self) -> None:
+        self.minis.close()
         await self.player.close()
         await self.http.aclose()
         await self.api.close()

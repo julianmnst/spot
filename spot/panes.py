@@ -1,5 +1,7 @@
 """Library, item list (tracks / search results), lyrics and queue panes."""
 
+import bisect
+import time
 from dataclasses import dataclass, field
 
 from rich.text import Text
@@ -8,6 +10,7 @@ from textual.containers import VerticalScroll
 from textual.widgets import DataTable, OptionList, Static
 from textual.widgets.option_list import Option
 
+from spot import minis
 from spot.nowplaying import fmt_time
 from spot.textfit import clean
 
@@ -61,6 +64,20 @@ def _clip(s: str, width: int, style: str = "") -> Text:
     return t
 
 
+def _minis_on(widget) -> bool:
+    return bool(getattr(widget.app, "minis", None)) and widget.app.minis.enabled
+
+
+def _placeholder(widget) -> str:
+    return "#" + widget.app.np.pal["inactive"]
+
+
+def _mini_label(widget, data: dict, name: str, sub: str, width: int) -> Text:
+    width -= minis.COLS + 1
+    return minis.beside(widget.app.minis.get(minis.url_of(data)),
+                        [_clip(name, width), _clip(sub, width, "dim")], _placeholder(widget))
+
+
 KIND_MARK = {"album": "◉", "artist": "☻", "playlist": "≡", "liked": "♥", "info": " "}
 
 
@@ -84,6 +101,19 @@ class Library(OptionList):
             if keep is not None and keep < self.option_count:
                 self.highlighted = keep
 
+    def _label(self, it: Item, width: int) -> Text:
+        if _minis_on(self):
+            sub = it.sub if it.kind != "playlist" else " · ".join(x for x in (it.sub, it.extra) if x)
+            return _mini_label(self, it.data, " ".join(it.name.split()), sub, width)
+        label = it.name if it.kind != "album" else f"{it.name} · {it.sub}"
+        return _clip(" ".join(label.split()), width)
+
+    def refresh_minis(self) -> None:
+        """New covers arrived, or miniatures were turned on or off."""
+        for key, it in self.items.items():
+            if it.kind != "liked":
+                self.replace_option_prompt(key, self._label(it, self._label_width))
+
     def set_library(self, playlists: list[Item], albums: list[Item], artists: list[Item]) -> None:
         self.groups = (playlists, albums, artists)
         self._label_width = width = self.label_width()
@@ -103,8 +133,7 @@ class Library(OptionList):
             opts.append(None)
             opts.append(Option(Text(title, style="bold dim"), disabled=True))
             for it in group:
-                label = it.name if it.kind != "album" else f"{it.name} · {it.sub}"
-                add(it, _clip(" ".join(label.split()), width))
+                add(it, self._label(it, width))
         self.add_options(opts)
         self.highlighted = 0
 
@@ -124,12 +153,22 @@ class Items(DataTable):
     ]
 
     def __init__(self, **kw) -> None:
-        super().__init__(cursor_type="row", zebra_stripes=False, show_header=True, **kw)
+        # the cursor must not paint over the miniatures
+        super().__init__(cursor_type="row", zebra_stripes=False, show_header=True,
+                         cursor_foreground_priority="renderable", cursor_background_priority="renderable", **kw)
         self.items: list[Item] = []
         self.current_uri = ""
 
     def on_mount(self) -> None:
+        self.minis = False                # does this list show miniatures?
+        self._drawn: dict[int, object] = {}
+        self._build_columns()
+
+    def _build_columns(self) -> None:
+        self.clear(columns=True)
         self.add_column(" ", key="mark", width=2)
+        if self.minis:
+            self.add_column("", key="art", width=minis.COLS)
         self.add_column("Title", key="title")
         self.add_column("By", key="by")
         self.add_column("", key="extra", width=6)
@@ -147,15 +186,48 @@ class Items(DataTable):
     def set_items(self, items: list[Item], keep_cursor: bool = False) -> None:
         self.items = items
         cursor = self.cursor_row if keep_cursor else 0
-        self.clear()
-        w = max(self.size.width - 2 - 6 - 8 - 1, 20)   # mark, extra, cell padding, scrollbar
+        on = _minis_on(self) and minis.worth_it(items)
+        if on != self.minis:
+            self.minis = on
+            self._build_columns()
+        else:
+            self.clear()
+        self._drawn.clear()
+        w = self.size.width - 2 - 6 - 8 - 1   # mark, extra, cell padding, scrollbar
+        w = max(w - (minis.COLS + 2 if on else 0), 20)
         tw, bw = int(w * 0.6), int(w * 0.4)
         self.columns["title"].width, self.columns["by"].width = tw, bw
         self.columns["title"].auto_width = self.columns["by"].auto_width = False
         for i, it in enumerate(items):
-            self.add_row(self._mark(it), self._fit(it.name, tw, "bold" if it.kind != "track" else ""),
-                         self._fit(it.sub, bw, "dim"), Text(it.extra, style="dim", justify="right"), key=str(i))
+            title = self._fit(it.name, tw, "bold" if it.kind != "track" else "")
+            cells = [self._mark(it), title, self._fit(it.sub, bw, "dim"), Text(it.extra, style="dim", justify="right")]
+            if on:
+                album = (it.data.get("album") or {}).get("name", "") if it.kind == "track" else it.kind.capitalize()
+                cells[1] = Text("\n", no_wrap=True).join([title, self._fit(clean(album), tw, "dim")])
+                cells.insert(1, self._art(None))
+            self.add_row(*cells, key=str(i), height=minis.ROWS if on else 1)
         self.move_cursor(row=min(cursor or 0, max(0, len(items) - 1)))
+        self.call_after_refresh(self.refresh_minis)
+
+    def _art(self, pixels) -> Text:
+        return Text("\n", no_wrap=True).join(minis.art(pixels, r, _placeholder(self)) for r in range(minis.ROWS))
+
+    def refresh_minis(self) -> None:
+        """Only the rows in sight (and some more): a list can have hundreds of covers."""
+        if not self.minis or not self.items:
+            return
+        first = int(self.scroll_y) // minis.ROWS
+        seen = self.size.height // minis.ROWS
+        for i in range(max(0, first - seen), min(len(self.items), first + 2 * seen + 1)):
+            pixels = self.app.minis.get(minis.url_of(self.items[i].data))
+            if pixels is not None and self._drawn.get(i) is not pixels:
+                self._drawn[i] = pixels
+                self.update_cell(str(i), "art", self._art(pixels))
+
+    def watch_scroll_y(self, old: float, new: float) -> None:
+        super().watch_scroll_y(old, new)
+        if getattr(self, "minis", False):
+            self.refresh_minis()
 
     def _fit(self, s: str, width: int, style: str) -> Text:
         t = Text(s, style=style, no_wrap=True, overflow="ellipsis")
@@ -181,10 +253,16 @@ class Items(DataTable):
 
 # ── Lyrics ─────────────────────────────────────────────────────
 class Lyrics(VerticalScroll, can_focus=True):
+    """Follows the song with the current line in the middle. Scrolling by hand wins
+    for a few seconds."""
     BINDINGS = [Binding("j", "scroll_down", show=False), Binding("k", "scroll_up", show=False)]
     DEFAULT_CSS = """
+    Lyrics { scrollbar-size-vertical: 0; }
     Lyrics > Static { width: 100%; padding: 0 1; }
+    Lyrics.centered > Static { text-align: center; }
     """
+    HOLD = 4.0          # seconds that a manual scroll is respected
+    JITTER = 1.5        # the position reported by the system can step back a little
 
     def __init__(self, **kw) -> None:
         super().__init__(**kw)
@@ -192,65 +270,153 @@ class Lyrics(VerticalScroll, can_focus=True):
         self.plain = ""
         self.active = -1
         self.accent = "#7e9cd8"
+        self.centered = False
         self.body = Static("")
+        self._rows: list[list[Text]] = []      # wrapped rows of each line
+        self._offsets: list[int] = []          # first row of each line
+        self._width = 0
+        self._height = 0
+        self._last_pos = 0.0
+        self._hold_until = 0.0
 
     def compose(self):
         yield self.body
 
     def set_lyrics(self, synced: list[tuple[float, str]], plain: str, message: str = "") -> None:
-        synced = [(ts, clean(line)) for ts, line in synced]
-        plain = clean(plain)
-        self.synced, self.plain, self.active = synced, plain, -1
+        self.synced = [(ts, clean(line)) for ts, line in synced]
+        self.plain, self.active = clean(plain), -1
+        self._last_pos = self._hold_until = 0.0
         if message:
             self.body.update(Text(message, style="dim"))
-        elif synced:
-            self._render_synced()
-        elif plain:
-            self.body.update(Text(plain))
+        elif self.synced:
+            self._layout_lines()
+            self._draw()
+        elif self.plain:
+            self.body.update(Text(self.plain))
         else:
             self.body.update(Text("No lyrics found", style="dim"))
         self.scroll_home(animate=False)
 
-    def _render_synced(self) -> None:
-        t = Text()
-        for i, (_, line) in enumerate(self.synced):
-            if i == self.active:
-                t.append((line or "♪") + "\n", style=f"bold {self.accent}")
-            else:
-                t.append((line or "♪") + "\n", style="" if i > self.active else "dim")
+    def set_centered(self, on: bool) -> None:
+        if on != self.centered:
+            self.centered = on
+            self.set_class(on, "centered")
+            self.on_resize()
+
+    def _layout_lines(self) -> None:
+        """Wrap here instead of leaving it to the widget: the row of each line has to be known."""
+        self._width = max(self.size.width - 2, 8)
+        self._height = max(self.size.height, 1)
+        self._rows, self._offsets, n = [], [], 0
+        for _, line in self.synced:
+            text = Text(line or "♪")
+            rows = list(text.wrap(self.app.console, self._width)) or [Text("♪")]
+            for row in rows:
+                row.rstrip()
+            self._rows.append(rows)
+            self._offsets.append(n)
+            n += len(rows) + (1 if self.centered else 0)
+
+    def _draw(self) -> None:
+        pad = self._height // 2                # room to have the first and last line in the middle
+        t = Text(no_wrap=True)
+        t.append("\n" * pad)
+        for i, rows in enumerate(self._rows):
+            style = f"bold {self.accent}" if i == self.active else "dim" if i < self.active else ""
+            for row in rows:
+                t.append(row.plain + "\n", style=style)
+            if self.centered:
+                t.append("\n")
+        t.append("\n" * pad)
         self.body.update(t)
 
+    def target(self) -> int:
+        """Scroll position with the current line in the middle."""
+        if not self._offsets:
+            return 0
+        i = max(self.active, 0)
+        return max(0, self._height // 2 + self._offsets[i] + len(self._rows[i]) // 2 - self._height // 2)
+
+    def _follow(self, animate: bool = True) -> None:
+        if time.monotonic() >= self._hold_until:
+            self.scroll_to(y=self.target(), animate=animate, duration=0.25, easing="out_cubic", force=True)
+
+    def on_resize(self) -> None:
+        if self.synced and self.size.width:
+            self._layout_lines()
+            self._draw()
+            self.call_after_refresh(self._follow, False)
+
     def update_position(self, pos: float) -> None:
-        if not self.synced:
+        if not self.synced or not self.display or not self.size.width:
             return
-        idx = -1
-        for i, (ts, _) in enumerate(self.synced):
-            if ts <= pos + 0.3:
-                idx = i
-            else:
-                break
+        if 0 < self._last_pos - pos < self.JITTER:
+            return                             # not a seek: do not bounce to the previous line
+        self._last_pos = pos
+        idx = bisect.bisect_right(self.synced, pos + 0.15, key=lambda line: line[0]) - 1
         if idx != self.active:
+            jumped = abs(idx - self.active) > 3
             self.active = idx
-            self._render_synced()
-            target = max(0, idx - self.size.height // 2 + 1)
-            self.scroll_to(y=target, animate=True, duration=0.3)
+            self._draw()
+            # after the new text is in: the animation must not fight its layout
+            self.call_after_refresh(self._follow, not jumped)
+        elif self._hold_until and time.monotonic() >= self._hold_until:
+            self._hold_until = 0.0
+            self._follow()
+
+    # ── Scrolling by hand ──────────────────────────────────────
+    def _hold(self) -> None:
+        self._hold_until = time.monotonic() + self.HOLD
+
+    def _on_mouse_scroll_down(self, event) -> None:
+        self._hold()                           # Textual calls the base handler too
+
+    def _on_mouse_scroll_up(self, event) -> None:
+        self._hold()
+
+    def action_scroll_down(self) -> None:
+        self._hold()
+        super().action_scroll_down()
+
+    def action_scroll_up(self) -> None:
+        self._hold()
+        super().action_scroll_up()
+
+    def action_page_down(self) -> None:
+        self._hold()
+        super().action_page_down()
+
+    def action_page_up(self) -> None:
+        self._hold()
+        super().action_page_up()
 
 
 # ── Queue ──────────────────────────────────────────────────────
 class Queue(OptionList):
     BINDINGS = VIM_LIST
 
+    tracks: list[dict] = []
+
     def set_queue(self, tracks: list[dict]) -> None:
+        self.tracks = tracks[:50]
         self.clear_options()
         if not tracks:
             self.add_option(Option(Text("Queue is empty", style="dim"), disabled=True))
             return
+        self.add_options([Option(self._label(t), id=f"q{i}") for i, t in enumerate(self.tracks)])
+
+    def _label(self, t: dict) -> Text:
         width = max(self.size.width - 6, 10)
-        for i, t in enumerate(tracks[:50]):
-            label = Text(no_wrap=True, overflow="ellipsis")
-            label.append(clean(t.get("name", "")))
-            artists = clean(", ".join(a["name"] for a in t.get("artists", [])))
-            if artists:
-                label.append(f"  {artists}", style="dim")
-            label.truncate(width, overflow="ellipsis")
-            self.add_option(Option(label, id=f"q{i}"))
+        name, artists = clean(t.get("name", "")), clean(", ".join(a["name"] for a in t.get("artists", [])))
+        if _minis_on(self):
+            return _mini_label(self, t, name, artists, width)
+        label = Text(no_wrap=True, overflow="ellipsis")
+        label.append(name)
+        if artists:
+            label.append(f"  {artists}", style="dim")
+        label.truncate(width, overflow="ellipsis")
+        return label
+
+    def refresh_minis(self) -> None:
+        for i, t in enumerate(self.tracks):
+            self.replace_option_prompt(f"q{i}", self._label(t))

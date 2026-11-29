@@ -1,5 +1,6 @@
 import pytest
-from conftest import CID, TOKEN, TRACKS, FakeApi, FakePlayer
+from conftest import CID, TOKEN, TRACKS, FakeApi, FakePlayer, track
+from PIL import Image
 
 from spot import app as app_module
 from spot import auth, lyrics, settings
@@ -8,7 +9,7 @@ from spot.app import SpotApp
 from spot.config import REDIRECT_URI
 from spot.details import Details
 from spot.pagehead import PageHeader
-from spot.panes import Items
+from spot.panes import Items, track_item
 from spot.player import PlayerError, Problem
 from spot.setup import SetupScreen
 
@@ -98,6 +99,60 @@ async def test_pages_and_details():
         await until(pilot, lambda: not isinstance(app.screen, Details))
         await pilot.press("o")
         await until(pilot, lambda: app.query_one(PageHeader).title == "Album")
+
+
+@pytest.mark.parametrize("size", [(183, 48), (90, 40), (40, 14)])
+async def test_lyrics_mode(size):
+    app = make()
+    async with app.run_test(size=size) as pilot:
+        await until(pilot, lambda: app.current_track == "t1")
+        before = app.visible_panes()
+        await pilot.press("v")
+        await pilot.pause()
+        assert app.visible_panes() == ["nowplaying", "lyrics"]
+        np, pane = app.np.region, app.query_one("#lyrics").region
+        assert np.height >= 4 and pane.height >= 4 and not np.overlaps(pane)
+        await pilot.press("v")
+        assert app.visible_panes() == before
+
+
+@pytest.mark.parametrize("key,size", [("y", (1080, 1920)), ("Y", None)])
+async def test_share(monkeypatch, key, size):
+    shared = []
+    monkeypatch.setattr(app_module.share, "share", lambda img, kind: shared.append((img, kind)) or (True, "x.png"))
+    app = make()
+    async with app.run_test(size=(90, 40)) as pilot:
+        await until(pilot, lambda: app.current_track == "t1")
+        await pilot.press("v", key)
+        await until(pilot, lambda: shared)
+        assert size is None or shared[0][0].size == size
+        assert len(shared[0][0].getcolors(1 << 24)) > 3          # something got drawn
+
+
+async def test_miniatures(monkeypatch):
+    async def art(*a):
+        return Image.new("RGB", (64, 64), (200, 30, 30))
+
+    monkeypatch.setattr(app_module.cover, "fetch", art)
+    songs = [track(f"S{i}", album=f"A{i}", tid=f"s{i}") for i in range(30)]
+    for i, t in enumerate(songs):
+        t["album"]["images"] = [{"url": "big"}, {"url": f"small{i}"}]
+    app = make()
+    async with app.run_test(size=(183, 48)) as pilot:
+        await until(pilot, lambda: app.query_one(Items).items and app.current_track)
+        items = app.query_one(Items)
+        assert not items.minis                                   # an album: one cover for all
+        items.set_items([track_item(t) for t in songs])
+        assert items.minis and items.get_row_height("0") == 2
+        red = lambda: "rgb(200,30,30)" in str(items.get_cell("0", "art").spans)
+        await until(pilot, red)
+        items.mark_playing("spotify:track:s3")
+        await pilot.press("m")
+        await until(pilot, lambda: not items.minis and items.get_row_height("0") == 1)
+        assert settings.load()["miniatures"] is False
+        await pilot.press("m")
+        await until(pilot, lambda: items.minis)
+        await until(pilot, red)
 
 
 async def test_player_problem_is_explained_and_retried():

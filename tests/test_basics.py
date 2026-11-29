@@ -66,6 +66,33 @@ def test_token_is_private():
     assert auth.load_token() is None       # incomplete: log in again instead of crashing
 
 
-def test_bridge_is_ascii():
+def test_powershell_files_are_ascii():
     from spot.smtc import BRIDGE
-    BRIDGE.read_bytes().decode("ascii")
+    from spot.share import COPY
+    for f in (BRIDGE, COPY):
+        f.read_bytes().decode("ascii")
+
+
+def test_card_with_any_script():
+    from PIL import Image
+    from rich.text import Text
+    from spot import shot, theme
+    pal = theme.load()
+    lines = [(0.0, "こんにちは世界こんにちは世界こんにちは世界こんにちは世界"), (1.0, "Привет, мир"), (2.0, "x" * 90), (3.0, ""), (4.0, "🎵 ok")]
+    rows = shot.lyric_rows(lines, 2, 40, 11, pal)
+    assert rows and all(r.cell_len <= 40 for r in rows)
+    for style in ("halfblocks", "braille-color", "ascii", "pixels"):
+        img = shot.card(Image.new("RGB", (300, 300), (90, 10, 10)), [Text("Title", style="bold #ffffff")], rows, pal, style)
+        assert img.size == (1080, 1920)
+    assert shot.card(None, [Text("T")], [], pal, "halfblocks").size == (1080, 1920)
+
+
+def test_share_saves_without_a_clipboard(monkeypatch, tmp_path):
+    from PIL import Image
+    from spot import share
+    monkeypatch.setattr(env, "IS_WINDOWS", False)
+    monkeypatch.setattr(env, "is_wsl", lambda: False)
+    monkeypatch.setattr(share, "_pictures", lambda: tmp_path)
+    monkeypatch.setattr(share, "_linux_copy", lambda p: False)
+    copied, where = share.share(Image.new("RGB", (4, 4)), "story")
+    assert not copied and Image.open(where).size == (4, 4)

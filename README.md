@@ -65,7 +65,9 @@ for every Premium account the desktop app works for.
   `braille-color`
 - Library (Liked Songs, playlists, albums, artists), search, queue, like
 - Album, artist and playlist pages with cover art and info
-- Synced lyrics from [LRCLIB](https://lrclib.net)
+- Synced lyrics from [LRCLIB](https://lrclib.net), with a lyrics mode
+- Images ready for Instagram stories, copied to the clipboard
+- Miniature covers in lists
 - Responsive layout: from a single player panel in a small terminal to five
   panes on a full screen
 - Vim keys and arrows
@@ -101,6 +103,10 @@ quit. Quitting with `q`, or closing the terminal, pauses the music.
 | `1` `2` `3` `4` | Library / Tracks / Lyrics / Queue (shown alone if it does not fit) |
 | `0` | Player only on/off |
 | `c` | Next cover style |
+| `v` | Lyrics mode: the player and big synced lyrics |
+| `m` | Miniature covers in lists on/off |
+| `y` | Share: a 1080x1920 image of what is playing, copied to the clipboard and saved in `Pictures/spot` (with the lyrics, in lyrics mode) |
+| `Y` | Same with the whole window |
 | `q` | Quit |
 
 ### Layout
@@ -118,6 +124,7 @@ quit. Quitting with `q`, or closing the terminal, pauses the music.
 ```toml
 client_id = "your-client-id"
 cover_style = "halfblocks"   # halfblocks | pixels | ascii | ascii-color | braille | braille-color
+miniatures = true            # small covers in lists
 player = "auto"              # auto | windows | linux: WSL can use either Spotify app
 ```
 
@@ -176,4 +183,4 @@ uv run --extra test pytest
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The fonts in `spot/fonts` (used to draw shared images) have their own licenses there.
