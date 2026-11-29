@@ -35,6 +35,12 @@ spot
 Something not working? `spot doctor` checks everything and says how to fix it.
 To remove it: `uv tool uninstall spot`.
 
+**Asking an AI agent to install it?** The agent runs the line above for your
+system, then `spot doctor`. A missing Client ID or login is expected at that
+point: open a terminal yourself, run `spot`, and follow the setup on screen. It
+needs your browser and your Spotify account, so an agent cannot do it for you.
+macOS is not supported.
+
 You need Spotify Premium, the Spotify desktop app, and a terminal with true
 color (Windows Terminal has it).
 
