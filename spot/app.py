@@ -16,7 +16,7 @@ from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.widgets import DataTable, Input, OptionList, Static
 
-from spot import __version__, auth, cover, env, lyrics, minis, palette, player, resolve, settings, share, shot, theme
+from spot import __version__, auth, cover, env, lyrics, minis, palette, player, resolve, settings, share, shot, theme, update
 from spot.api import Api, SpotifyError
 from spot.details import Details, image_url
 from spot.pagehead import PageHeader
@@ -31,6 +31,8 @@ from spot.setup import SetupScreen
 WIDE = 140             # columns: above this, all panes side by side
 LYRICS_SIDE_BY_SIDE = 100   # columns: lyrics mode puts the player beside the lyrics, else above
 STACK_MIN_HEIGHT = 36  # rows: below this (and not wide), only the player is shown
+
+UPDATE = "update"      # what the app returns to be updated and started again
 
 # pane id -> (number key, border title)
 PANES = {
@@ -86,6 +88,7 @@ class SpotApp(App):
         Binding("o", "open_album", "go to album"),
         Binding("v", "lyrics_mode", "lyrics mode"),
         Binding("m", "miniatures", "miniatures"),
+        Binding("u", "update", "update"),
         Binding("b", "big_lyrics", "big lyrics"),
         Binding("t", "cover_colors", "colors from the cover"),
         Binding("y", "share('story')", "share image"),
@@ -117,6 +120,7 @@ class SpotApp(App):
         self.play_items: list[Item] = []      # tracks of the list spot started
         self.queue_tracks: list[dict] = []
         self.polling = False
+        self.new_version = ""
         self.me_id = ""
         self.solo: str | None = None          # pane shown alone (when it does not fit)
         self.player_only = False              # 0 toggles: hide every pane but the player
@@ -200,6 +204,25 @@ class SpotApp(App):
     def begin(self) -> None:
         self.startup()
         self.load_library()
+        self.look_for_update()
+
+    @work(group="update")
+    async def look_for_update(self) -> None:
+        self.new_version = await update.check(self.http)
+        if self.new_version:
+            self.notify("Press u to update. The music keeps playing.", title=f"spot {self.new_version} is out", timeout=12)
+
+    async def action_update(self) -> None:
+        self.new_version = self.new_version or await update.check(self.http)
+        if not self.new_version:
+            self.notify(f"spot {__version__} is the latest version" if update.source()
+                        else "This spot runs from a checkout: update it with git pull", timeout=4)
+            return
+        self.minis.close()
+        await self.player.detach()             # the music goes on
+        await self.http.aclose()
+        await self.api.close()
+        self.exit(UPDATE)
 
     def login_expired(self) -> None:
         if not isinstance(self.screen, SetupScreen):
@@ -987,20 +1010,26 @@ class SpotApp(App):
 
 def main() -> None:
     parser = argparse.ArgumentParser(prog="spot", description="Spotify in the terminal.")
-    parser.add_argument("command", nargs="?", choices=["setup", "doctor"],
-                        help="setup: guided setup again. doctor: check what spot needs.")
+    parser.add_argument("command", nargs="?", choices=["setup", "doctor", "update"],
+                        help="setup: guided setup again. doctor: check what spot needs. "
+                             "update: get the latest version (or press u in spot).")
     parser.add_argument("--version", action="version", version=f"spot {__version__} ({env.platform_name()})")
     args = parser.parse_args()
     if args.command == "doctor":
         from spot import doctor
         raise SystemExit(doctor.main())
+    if args.command == "update":
+        raise SystemExit(0 if update.install() else 1)
     if not all(s and s.isatty() for s in (sys.stdin, sys.stdout, sys.stderr)):
         raise SystemExit("spot needs a terminal. Open one and run: spot")
 
     PID_FILE.write_text(str(os.getpid()))
+    owns_app = os.environ.pop("SPOT_OWNS_APP", "") == "1"      # restarted by an update
     app = SpotApp(Api(auth.load_token() if auth.client_id() else None), force_setup=args.command == "setup")
+    app.player.started_app = owns_app
+    result = None
     try:
-        app.run()
+        result = app.run()
     finally:
         if app.return_code:            # crashed: stop the music like a normal quit would
             app.player.emergency_stop()
@@ -1009,4 +1038,7 @@ def main() -> None:
                 PID_FILE.unlink()
         except OSError:
             pass
+    if result == UPDATE:
+        update.install()             # if it fails, the same version comes back
+        raise SystemExit(update.restart(app.player.started_app))
     raise SystemExit(app.return_code or 0)

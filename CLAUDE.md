@@ -45,4 +45,6 @@ the design decisions. This repo is PUBLIC.
 
 `install.sh` / `install.ps1` install with uv. `SPOT_SOURCE=file:///path` installs a checkout.
 
+Raise `__version__` with every push to master: installed copies compare it to offer the update.
+
 Commit messages in English, no Co-Authored-By trailers.

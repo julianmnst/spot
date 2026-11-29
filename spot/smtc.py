@@ -189,6 +189,8 @@ class SmtcPlayer(Player):
             raise PlayerError(Problem("The Spotify app is not installed on Windows.",
                                       "Run 'spot setup' and spot will install it."))
         try:
+            if self.started_app:               # by the spot that updated itself into this one
+                await self.bridge.call("own")
             if (await self.bridge.call("start"))["started"]:
                 self.started_app = True
         except BridgeError as e:

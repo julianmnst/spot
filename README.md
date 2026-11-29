@@ -26,7 +26,7 @@ curl -fsSL https://raw.githubusercontent.com/julianmnst/spot/master/install.sh |
 
 No admin rights or sudo, and no Python needed. spot then starts and guides you
 through the rest: it finds the Spotify app, gets you a free Client ID and logs
-you in. Run the same line again to update. From then on:
+you in. From then on:
 
 ```sh
 spot
@@ -83,6 +83,7 @@ quit. Quitting with `q`, or closing the terminal, pauses the music.
 |---|---|
 | `spot` | Start |
 | `spot doctor` | Check what spot needs |
+| `spot update` | Get the latest version (or press `u` in spot when it says there is one) |
 | `spot setup` | Go through the guided setup again |
 
 | Key | Action |
@@ -110,6 +111,7 @@ quit. Quitting with `q`, or closing the terminal, pauses the music.
 | `m` | Miniature covers: albums, artists and playlists / tracks too / off |
 | `y` | Share: a 1080x1920 image of what is playing, copied to the clipboard and saved in `Pictures/spot` (with the lyrics, in lyrics mode) |
 | `Y` | Same with the whole window |
+| `u` | Update spot and restart it, without stopping the music |
 | `q` | Quit |
 
 ### Layout

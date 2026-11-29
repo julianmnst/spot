@@ -10,7 +10,7 @@ os.environ.pop("SPOT_CLIENT_ID", None)
 
 import pytest  # noqa: E402
 
-from spot import auth, config, env, settings  # noqa: E402
+from spot import auth, config, env, settings, update  # noqa: E402
 from spot.player import Player, State  # noqa: E402
 
 CID = "0123456789abcdef0123456789abcdef"
@@ -33,6 +33,12 @@ def clean(monkeypatch):
         f.unlink(missing_ok=True)
     opened = []
     monkeypatch.setattr(env, "open_url", lambda url: opened.append(url) or True)
+
+
+    async def no_update(http):
+        return ""
+
+    monkeypatch.setattr(update, "check", no_update)
     return opened
 
 
