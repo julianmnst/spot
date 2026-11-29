@@ -103,6 +103,7 @@ quit. Quitting with `q`, or closing the terminal, pauses the music.
 | `j` `k` / `↓` `↑` | Move in a list |
 | `h` `l` / `Tab` | Switch pane |
 | `1` `2` `3` `4` | Library / Tracks / Lyrics / Queue (shown alone if it does not fit) |
+| `Shift+1` … `Shift+4` | Hide / show Library, Tracks, Lyrics or Queue (remembered) |
 | `0` | Player only on/off |
 | `c` | Next cover style |
 | `v` | Lyrics mode: the player and big synced lyrics |

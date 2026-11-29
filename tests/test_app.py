@@ -183,6 +183,66 @@ async def test_colors_follow_the_cover(monkeypatch):
         await until(pilot, lambda: app.np.pal != base)
 
 
+async def test_hide_panes():
+    app = make()
+    async with app.run_test(size=(183, 48)) as pilot:
+        await until(pilot, lambda: app.current_track == "t1")
+        await pilot.press("exclamation_mark", "dollar_sign", "section_sign")
+        assert app.visible_panes() == ["nowplaying", "items"] and not app.query_one("#side").display
+        assert settings.load()["hidden_panes"] == ["library", "lyrics", "queue"]
+        await pilot.press("1")                                   # still there with its key
+        assert app.visible_panes() == ["library"]
+        await pilot.press("escape")
+        assert app.visible_panes() == ["nowplaying", "items"]
+        await pilot.press("at")
+        assert app.visible_panes() == ["nowplaying"]
+        await pilot.press("v")                                   # lyrics mode shows them anyway
+        assert app.visible_panes() == ["nowplaying", "lyrics"]
+        await pilot.press("escape")
+        assert app.visible_panes() == ["nowplaying"]
+        await pilot.press("exclamation_mark", "quotation_mark", "number_sign", "dollar_sign")
+        assert len(app.visible_panes()) == 5 and settings.load()["hidden_panes"] == []
+
+
+async def test_hidden_panes_come_back_hidden():
+    settings.update(hidden_panes=["queue", "nonsense"])
+    app = make()
+    async with app.run_test(size=(183, 48)) as pilot:
+        await pilot.pause(0.2)
+        assert "queue" not in app.visible_panes() and len(app.visible_panes()) == 4
+
+
+async def test_escape_goes_back_from_any_pane():
+    app = make()
+    async with app.run_test(size=(183, 48)) as pilot:
+        await until(pilot, lambda: app.query_one(Items).items and app.current_track)
+        first = app.view["title"]
+        app.query_one(Items).focus()
+        await pilot.press("o")
+        await until(pilot, lambda: app.history)
+        app.query_one("#library").focus()
+        await pilot.press("slash")
+        await pilot.press("escape")                              # closes the search, nothing else
+        assert app.history and not app.query_one("#search").has_class("visible")
+        app.query_one("#library").focus()
+        await pilot.press("escape")
+        assert not app.history and app.view["title"] == first
+
+
+async def test_queue_fits_and_keeps_its_place():
+    from spot.panes import Queue
+    app = make()
+    async with app.run_test(size=(183, 48)) as pilot:
+        await until(pilot, lambda: app.current_track == "t1")
+        queue = app.query_one(Queue)
+        queue.set_queue([track("A very long song name " * 5, tid=f"q{i}") for i in range(9)])
+        queue.highlighted = 4
+        await pilot.resize_terminal(250, 48)
+        await pilot.pause(0.2)
+        assert queue.highlighted == 4
+        assert queue.get_option_at_index(0).prompt.cell_len == queue.label_width() > 40
+
+
 async def test_player_problem_is_explained_and_retried():
     app = make(open_error=PlayerError(Problem("Spotify is broken.", "Fix it like this.")))
     async with app.run_test(size=(120, 23)) as pilot:

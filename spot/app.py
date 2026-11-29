@@ -32,6 +32,8 @@ WIDE = 140             # columns: above this, all panes side by side
 LYRICS_SIDE_BY_SIDE = 100   # columns: lyrics mode puts the player beside the lyrics, else above
 STACK_MIN_HEIGHT = 36  # rows: below this (and not wide), only the player is shown
 
+HIDEABLE = ["library", "items", "lyrics", "queue"]
+
 UPDATE = "update"      # what the app returns to be updated and started again
 
 # pane id -> (number key, border title)
@@ -98,6 +100,12 @@ class SpotApp(App):
         Binding("2", "pane('items')", show=False),
         Binding("3", "pane('lyrics')", show=False),
         Binding("4", "pane('queue')", show=False),
+        # Shift+1..4 hide / show a pane (US, Latin American, Spanish, German and UK layouts)
+        Binding("exclamation_mark", "toggle_pane('library')", show=False),
+        Binding("at,quotation_mark", "toggle_pane('items')", show=False),
+        Binding("number_sign,middle_dot,section_sign,pound_sign", "toggle_pane('lyrics')", show=False),
+        Binding("dollar_sign", "toggle_pane('queue')", show=False),
+        Binding("escape", "back", show=False),
         Binding("tab,l", "cycle(1)", show=False),
         Binding("shift+tab,h", "cycle(-1)", show=False),
         Binding("q", "quit_spot", "quit"),
@@ -153,7 +161,7 @@ class SpotApp(App):
 
     def hints(self) -> Text:
         t = Text()
-        for key, label in [("space", "play"), ("n/p", "next/prev"), ("/", "search"), ("1-4", "panes"), ("0", "player"),
+        for key, label in [("space", "play"), ("n/p", "next/prev"), ("/", "search"), ("1-4", "panes"), ("⇧1-4", "hide"), ("0", "player"),
                            ("v", "lyrics"), ("t", "colors"), ("m", "covers"), ("y", "share"), ("i", "info"), ("o", "album"), ("a", "queue"), ("f", "like"), ("s/r", "shuffle/repeat"), ("q", "quit")]:
             t.append(key, "bold")
             t.append(f" {label}  ")
@@ -237,7 +245,7 @@ class SpotApp(App):
     def check_action(self, action: str, parameters: tuple) -> bool | None:
         # the keys of the player do nothing while a setup screen is in front
         if isinstance(self.screen, SetupScreen) and action not in ("quit", "quit_spot"):
-            return hasattr(App, f"action_{action}")
+            return action != "back" and hasattr(App, f"action_{action}")
         return True
 
     async def action_quit(self) -> None:
@@ -255,10 +263,27 @@ class SpotApp(App):
             return ["nowplaying"]
         w, h = getattr(self, "_dims", (self.size.width, self.size.height))
         if w > WIDE:
-            return ["library", "nowplaying", "items", "lyrics", "queue"]
-        if h >= STACK_MIN_HEIGHT:          # tall enough: tracks go below the player
-            return ["nowplaying", "items"]
-        return ["nowplaying"]              # short: the player gets the whole window
+            panes = ["library", "nowplaying", "items", "lyrics", "queue"]
+        elif h >= STACK_MIN_HEIGHT:        # tall enough: tracks go below the player
+            panes = ["nowplaying", "items"]
+        else:
+            panes = ["nowplaying"]         # short: the player gets the whole window
+        return [p for p in panes if p not in self.hidden_panes()]
+
+    def hidden_panes(self) -> set[str]:
+        saved = self.settings.get("hidden_panes")
+        return {p for p in HIDEABLE if p in saved} if isinstance(saved, list) else set()
+
+    def action_toggle_pane(self, pid: str) -> None:
+        hidden = self.hidden_panes() ^ {pid}
+        key, name = PANES[pid]
+        self.solo = None
+        self.change_setting("hidden_panes", [p for p in HIDEABLE if p in hidden],
+                            f"{name} hidden ({key} shows it for a moment, Shift+{key} for good)" if pid in hidden
+                            else f"{name} shown")
+        self.apply_layout()
+        if pid == "queue" and pid not in hidden:
+            self.refresh_queue()
 
     def stacked(self) -> bool:
         w, _ = getattr(self, "_dims", (self.size.width, self.size.height))
@@ -273,7 +298,8 @@ class SpotApp(App):
             self.query_one(f"#{pid}").display = pid in vis
         side = self.query_one("#side")
         side.display = "lyrics" in vis or "queue" in vis
-        side.styles.width = "1fr" if self.solo in ("lyrics", "queue") or self.lyrics_mode else 38
+        side.styles.width = "1fr" if self.solo in ("lyrics", "queue") or self.lyrics_mode \
+            else max(34, min(52, int(w * 0.20)))       # lyrics + queue: ~20% of the window
         side.styles.height = "1fr"
         self.query_one(Lyrics).set_centered(self.lyrics_mode and not self.solo)
         # library: ~22% of the window, between 30 and 48 columns
@@ -397,6 +423,7 @@ class SpotApp(App):
             self.settings_mtime = m
             self.settings = settings.load()
             self.apply_settings()
+            self.apply_layout()
 
     @staticmethod
     def _settings_mtime() -> float:
@@ -880,7 +907,14 @@ class SpotApp(App):
         await self.poll()
 
     def action_back(self) -> None:
-        if self.history:
+        if self.query_one("#search").has_class("visible"):
+            self.close_search()
+        elif self.solo and self.solo != "items":     # a pane shown alone: back to the rest
+            self.solo = None
+            self.apply_layout()
+        elif self.lyrics_mode and not self.solo:
+            self.action_lyrics_mode()
+        elif self.history:
             self.show_view(self.history.pop())
         elif self.solo:
             self.solo = None
@@ -902,11 +936,6 @@ class SpotApp(App):
     def close_search(self) -> None:
         self.query_one("#search").remove_class("visible")
         self.apply_layout()
-
-    def on_key(self, event) -> None:
-        if event.key == "escape" and self.query_one("#search").has_class("visible"):
-            self.close_search()
-            event.stop()
 
     @work(exclusive=True, group="view")
     async def run_search(self, q: str) -> None:

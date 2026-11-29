@@ -20,6 +20,8 @@ DEFAULTS = {
     "cover_colors": True,
     # Letters at twice the size in lyrics mode
     "big_lyrics": True,
+    # Panes hidden with Shift+1..4: library | items | lyrics | queue
+    "hidden_panes": [],
 }
 
 HEADER = """# spot settings
@@ -30,6 +32,7 @@ HEADER = """# spot settings
 # miniatures: some | all | off (small covers in lists; press m in spot)
 # cover_colors: true | false (the app takes the colors of the cover; press t in spot)
 # big_lyrics: true | false (letters at twice the size in lyrics mode; press b in spot)
+# hidden_panes: panes hidden with Shift+1..4, e.g. ["lyrics", "queue"]
 """
 
 

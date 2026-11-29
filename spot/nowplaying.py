@@ -76,9 +76,9 @@ class NowPlaying(Widget, can_focus=True):
         status.append("‖" if s.playing else "▶", f"bold {c('green') if s.playing else c('yellow')}")
         status.append("  ")
         status.append("⇄", c("green") if s.shuffle else c("inactive"))
-        status.append(" ")
+        status.append("  ")       # fallback fonts may draw symbols wider than a cell
         status.append("↻1" if s.loop == "Track" else "↻", c("green") if s.loop != "None" else c("inactive"))
-        status.append(" ")
+        status.append("  ")
         status.append("♥", c("red") if self.liked else c("inactive"))
         status.append(f"  vol {round(s.volume * 100)}", c("muted"))
         if self.position_text:
