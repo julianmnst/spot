@@ -16,7 +16,7 @@ DEFAULT = {
 
 def load() -> dict:
     try:
-        return {**DEFAULT, **json.loads(THEME_FILE.read_text())}
+        return {**DEFAULT, **json.loads(THEME_FILE.read_text(encoding="utf-8"))}
     except (OSError, ValueError):
         return dict(DEFAULT)
 

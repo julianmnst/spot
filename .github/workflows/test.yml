@@ -1,0 +1,34 @@
+name: test
+on:
+  push:
+  pull_request:
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.12", "3.14"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install -e ".[test]"
+      - run: python -m pytest -q
+  install-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: SPOT_SOURCE="file://$PWD" SPOT_NO_LAUNCH=1 sh install.sh
+      - run: ~/.local/bin/spot --version
+  install-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - shell: powershell
+        run: |
+          $env:SPOT_SOURCE = "file:///$($PWD.Path.Replace('\','/'))"; $env:SPOT_NO_LAUNCH = '1'
+          Get-Content -Raw install.ps1 | iex
+          & "$env:USERPROFILE\.local\bin\spot.exe" --version

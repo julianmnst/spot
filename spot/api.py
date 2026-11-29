@@ -1,7 +1,7 @@
 """Spotify Web API client.
 
 Never read playback state from /me/player here: for this account it is frozen.
-Playback state comes from MPRIS (spot.mpris). The Web API is used for browsing,
+Playback state comes from the system (spot.player). The Web API is used for browsing,
 starting playback and the library.
 """
 
@@ -16,28 +16,56 @@ API = "https://api.spotify.com/v1"
 
 
 class SpotifyError(Exception):
-    pass
+    def __init__(self, message: str, status: int = 0) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+def pick_device(devices: list[dict], name: str) -> dict | None:
+    """The desktop app on this computer. Its name may differ in case (WSL and
+    Windows spell it differently); the only computer around is good enough."""
+    usable = [d for d in devices if d.get("id") and not d.get("is_restricted")]
+    for d in usable:
+        if d.get("name", "").casefold() == name.casefold():
+            return d
+    computers = [d for d in usable if d.get("type") == "Computer"]
+    return computers[0] if len(computers) == 1 else None
 
 
 class Api:
-    def __init__(self) -> None:
-        self.token = auth.get_token()
+    def __init__(self, token: dict | None = None) -> None:
+        self.token = token or {}          # empty until the setup is done
+        self.on_login_expired = lambda: None
         self.client = httpx.AsyncClient(base_url=API, timeout=15)
         self._lock = asyncio.Lock()
         self.device_id: str | None = None
+        self.volume_percent: int | None = None
 
     async def close(self) -> None:
         await self.client.aclose()
 
     async def _auth_header(self) -> dict:
         async with self._lock:
+            if not self.token:
+                raise SpotifyError("Not logged in to Spotify", 401)
             if self.token["expires_at"] - time.time() < 60:
-                self.token = await asyncio.to_thread(auth.refresh, self.token)
+                try:
+                    self.token = await asyncio.to_thread(auth.refresh, self.token)
+                except auth.LoginExpired as e:
+                    self.token = {}
+                    self.on_login_expired()
+                    raise SpotifyError(str(e), 401) from e
+                except auth.AuthError as e:
+                    raise SpotifyError(str(e)) from e
         return {"Authorization": f"Bearer {self.token['access_token']}"}
 
     async def request(self, method: str, path: str, **kw) -> dict | None:
         for _ in range(4):
-            r = await self.client.request(method, path, headers=await self._auth_header(), **kw)
+            headers = await self._auth_header()
+            try:
+                r = await self.client.request(method, path, headers=headers, **kw)
+            except httpx.HTTPError as e:
+                raise SpotifyError("Could not reach Spotify, check your internet connection") from e
             if r.status_code == 429:
                 await asyncio.sleep(min(int(r.headers.get("Retry-After", "2")), 30))
                 continue
@@ -49,7 +77,7 @@ class Api:
                     msg = r.json()["error"]["message"]
                 except Exception:
                     msg = r.text[:200]
-                raise SpotifyError(f"{r.status_code} {msg}")
+                raise SpotifyError(f"{r.status_code} {msg}", r.status_code)
             if r.status_code == 204 or not r.content:
                 return None
             try:
@@ -74,12 +102,12 @@ class Api:
 
     # ── Devices / playback control ─────────────────────────────
     async def find_device(self, name: str) -> str | None:
-        devices = (await self.get("/me/player/devices")).get("devices", [])
-        for d in devices:
-            if d["name"] == name:
-                self.device_id = d["id"]
-                return d["id"]
-        return None
+        d = pick_device((await self.get("/me/player/devices")).get("devices", []), name)
+        if not d:
+            return None
+        self.device_id = d["id"]
+        self.volume_percent = d.get("volume_percent")
+        return d["id"]
 
     async def transfer(self, device_id: str, play: bool = False) -> None:
         await self.request("PUT", "/me/player", json={"device_ids": [device_id], "play": play})
@@ -106,7 +134,10 @@ class Api:
         return (await self.get("/me/player/queue")).get("queue", [])
 
     async def set_volume(self, percent: int) -> None:
-        await self.request("PUT", "/me/player/volume", params={"volume_percent": max(0, min(100, percent))})
+        params: dict = {"volume_percent": max(0, min(100, percent))}
+        if self.device_id:
+            params["device_id"] = self.device_id
+        await self.request("PUT", "/me/player/volume", params=params)
 
     async def set_shuffle(self, state: bool) -> None:
         await self.request("PUT", "/me/player/shuffle", params={"state": str(state).lower()})

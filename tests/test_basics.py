@@ -1,0 +1,71 @@
+import os
+import stat
+
+import pytest
+from conftest import CID
+
+from spot import auth, config, env, player, settings
+from spot.api import pick_device
+
+
+def test_settings_round_trip():
+    tricky = 'a "quoted" \\ back\nslash ñ'
+    settings.update(client_id=CID, cover_style=tricky)
+    assert settings.load()["client_id"] == CID
+    assert settings.load()["cover_style"] == tricky
+    assert settings.load()["player"] == "auto"
+
+
+@pytest.mark.parametrize("content", [b"client_id = ", b"\xff\xfe broken"])
+def test_broken_settings_fall_back(content):
+    settings.CONFIG_FILE.write_bytes(content)
+    assert settings.load() == settings.DEFAULTS
+
+
+@pytest.mark.parametrize("pasted", [CID, f"  {CID}\n", f'"{CID}"', f"Client ID: {CID}"])
+def test_find_client_id(pasted):
+    assert auth.find_client_id(pasted) == CID
+
+
+@pytest.mark.parametrize("pasted", ["", "hello", CID[:-1], CID + "0", "z" * 32])
+def test_not_a_client_id(pasted):
+    assert auth.find_client_id(pasted) == ""
+
+
+def test_pick_device():
+    pc = {"id": "1", "name": "DESKTOP", "type": "Computer"}
+    phone = {"id": "2", "name": "Phone", "type": "Smartphone"}
+    other = {"id": "3", "name": "Other", "type": "Computer"}
+    assert pick_device([phone, pc, other], "desktop") is pc
+    assert pick_device([phone, pc], "renamed") is pc          # the only computer
+    assert pick_device([pc, other], "renamed") is None        # cannot tell
+    assert pick_device([phone], "desktop") is None
+    assert pick_device([{**pc, "is_restricted": True}], "desktop") is None
+
+
+@pytest.mark.parametrize("windows,wsl,powershell,setting,expected", [
+    (True, False, "ps", "auto", "windows"),
+    (True, False, "ps", "linux", "windows"),       # there is no other choice
+    (False, True, "ps", "auto", "windows"),
+    (False, True, None, "auto", "linux"),
+    (False, True, "ps", "linux", "linux"),
+    (False, False, None, "auto", "linux"),
+    (False, False, None, "windows", "linux"),
+])
+def test_player_choice(monkeypatch, windows, wsl, powershell, setting, expected):
+    monkeypatch.setattr(env, "IS_WINDOWS", windows)
+    monkeypatch.setattr(env, "is_wsl", lambda: wsl)
+    monkeypatch.setattr(env, "powershell", lambda: powershell)
+    assert player.wanted(setting) == expected
+
+
+def test_token_is_private():
+    auth._save({"access_token": "x"})
+    if os.name == "posix":
+        assert stat.S_IMODE(config.TOKEN_FILE.stat().st_mode) == 0o600
+    assert auth.load_token() is None       # incomplete: log in again instead of crashing
+
+
+def test_bridge_is_ascii():
+    from spot.smtc import BRIDGE
+    BRIDGE.read_bytes().decode("ascii")

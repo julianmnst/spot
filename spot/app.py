@@ -1,10 +1,12 @@
 """spot — Textual app."""
 
+import argparse
 import asyncio
 import json
 import os
 import signal
-import subprocess
+import sys
+import threading
 
 import httpx
 from rich.text import Text
@@ -14,13 +16,14 @@ from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.widgets import DataTable, Input, OptionList, Static
 
-from spot import backend, cover, lyrics, settings, theme
+from spot import __version__, auth, cover, env, lyrics, player, resolve, settings, theme
 from spot.api import Api, SpotifyError
 from spot.config import LAST_CONTEXT, PID_FILE
-from spot.mpris import Mpris
 from spot.nowplaying import NowPlaying
 from spot.panes import (Item, Items, Library, Lyrics, Queue, album_item, artist_item,
                         playlist_item, track_item)
+from spot.player import PlayerError
+from spot.setup import SetupScreen
 
 WIDE = 140             # columns: above this, all panes side by side
 STACK_MIN_HEIGHT = 36  # rows: below this (and not wide), only the player is shown
@@ -68,7 +71,7 @@ class SpotApp(App):
         Binding("p", "previous", "prev"),
         Binding("plus,equals_sign", "volume(5)", "vol+"),
         Binding("minus", "volume(-5)", "vol-"),
-        Binding("period", "seek(10)", "+10s"),
+        Binding("full_stop,period", "seek(10)", "+10s"),
         Binding("comma", "seek(-10)", "-10s"),
         Binding("s", "shuffle", "shuffle"),
         Binding("r", "repeat", "repeat"),
@@ -85,13 +88,18 @@ class SpotApp(App):
         Binding("q", "quit_spot", "quit"),
     ]
 
-    def __init__(self, api: Api) -> None:
+    def __init__(self, api: Api, system_player: player.Player | None = None, force_setup: bool = False) -> None:
         super().__init__()
+        self.settings = settings.load()
         self.api = api
-        self.mpris = Mpris()
+        self.player = system_player or player.create(self.settings["player"])
+        self.force_setup = force_setup
         self.http = httpx.AsyncClient()
-        self.started_backend = False
-        self.current_track = ""
+        self.current_key = ""                 # what is playing, as the system reports it
+        self.current_track = ""               # its Spotify id, once known
+        self.play_items: list[Item] = []      # tracks of the list spot started
+        self.queue_tracks: list[dict] = []
+        self.polling = False
         self.me_id = ""
         self.solo: str | None = None          # pane shown alone (when it does not fit)
         self.player_only = False              # 0 toggles: hide every pane but the player
@@ -99,7 +107,6 @@ class SpotApp(App):
         self.history: list[dict] = []         # previous views, for back
         self.play_context: dict = {}          # {"name", "uris"} of what spot started
         self.theme_mtime = theme.mtime()
-        self.settings = settings.load()
         self.settings_mtime = self._settings_mtime()
         self.register_theme(theme.to_textual(theme.load()))
         self.theme = "spot"
@@ -134,13 +141,63 @@ class SpotApp(App):
         self.apply_theme()
         self.apply_settings()
         self.apply_layout()
-        loop = asyncio.get_running_loop()
-        for sig in (signal.SIGTERM, signal.SIGHUP):
-            loop.add_signal_handler(sig, lambda: self.call_later(self.action_quit_spot))
+        self.handle_signals()
         self.set_interval(2, self.watch_theme_file)
         self.set_interval(0.5, self.tick)
+        self.api.on_login_expired = self.login_expired
+        if self.force_setup or not auth.client_id() or not self.api.token:
+            self.np.notice = ["Waiting for the setup…"]
+            self.push_screen(SetupScreen(self.player), self.setup_done)
+        else:
+            self.begin()
+
+    def handle_signals(self) -> None:
+        """Closing the terminal window has to stop the music too."""
+        loop = asyncio.get_running_loop()
+
+        def leave() -> None:
+            def give_up() -> None:             # a dead terminal can block the normal way out
+                self.player.emergency_stop()
+                os._exit(1)
+
+            timer = threading.Timer(4, give_up)
+            timer.daemon = True
+            timer.start()
+            self.call_later(self.action_quit_spot)
+
+        for name in ("SIGTERM", "SIGHUP"):
+            try:
+                loop.add_signal_handler(getattr(signal, name), leave)
+            except (AttributeError, NotImplementedError):
+                pass      # Windows: the bridge notices when spot is gone and stops the music
+
+    def setup_done(self, token: dict | None) -> None:
+        if token:
+            self.api.token = token
+            self.begin()
+
+    def begin(self) -> None:
         self.startup()
         self.load_library()
+
+    def login_expired(self) -> None:
+        if not isinstance(self.screen, SetupScreen):
+            self.push_screen(SetupScreen(self.player, only_login=True, reason="Spotify asks you to log in again."),
+                             self.logged_in_again)
+
+    def logged_in_again(self, token: dict | None) -> None:
+        if token:
+            self.api.token = token
+            self.load_library()
+
+    def check_action(self, action: str, parameters: tuple) -> bool | None:
+        # the keys of the player do nothing while a setup screen is in front
+        if isinstance(self.screen, SetupScreen) and action not in ("quit", "quit_spot"):
+            return hasattr(App, f"action_{action}")
+        return True
+
+    async def action_quit(self) -> None:
+        await self.action_quit_spot()
 
     def on_resize(self, event) -> None:
         self.apply_layout(event.size.width, event.size.height)
@@ -275,53 +332,113 @@ class SpotApp(App):
 
     @work(exclusive=True, group="startup")
     async def startup(self) -> None:
-        await self.mpris.connect()
-        if not backend.is_running():
-            backend.start()
-            self.started_backend = True
-            await backend.wait_for_window()
-        backend.hide()
-        for _ in range(60):
-            if await self.mpris.is_available():
+        self.np.notice = ["Starting Spotify…"]
+        while True:
+            try:
+                await self.player.open()
                 break
-            await asyncio.sleep(0.5)
-        await asyncio.sleep(0.5)
-        backend.hide()
-        self.set_interval(1, self.poll)
-        await self.poll()
+            except PlayerError as e:
+                self.np.notice = [e.problem.summary, e.problem.fix, "spot keeps trying."]
+                self.np.refresh()
+                await asyncio.sleep(5)
+        self.np.notice = ["Starting Spotify…"]
+        if not self.polling:
+            self.polling = True
+            self.set_interval(1, self.poll)
+        self.player.hide_window()
+        connected = False
+        for i in range(90):
+            await self.poll()
+            if self.np.state.available and connected:
+                break
+            if not connected and i % 2 == 0:
+                connected = await self.connect_device()
+            if i == 40:
+                self.np.notice = ["Spotify is taking long to get ready.", self.player.waiting_hint]
+            await asyncio.sleep(0.5 if i < 20 else 1)
+        self.player.hide_window()
+        if not connected:
+            self.notify("Spotify does not list this computer as a place to play. Check that the Spotify app is "
+                        "logged in to the same account as spot.", title="Cannot start music yet",
+                        severity="warning", timeout=15)
+
+    async def connect_device(self) -> bool:
+        """Make the app on this computer the one that plays."""
         try:
-            for _ in range(20):
-                if await self.api.find_device(backend.DEVICE_NAME):
-                    await self.api.transfer(self.api.device_id, play=False)
-                    break
-                await asyncio.sleep(1)
+            if not await self.api.find_device(self.player.device_name):
+                return False
+            if not self.np.state.playing:          # do not interrupt what is already on
+                await self.api.transfer(self.api.device_id, play=False)
         except SpotifyError as e:
-            self.notify(f"Could not select the playback device: {e}", severity="warning")
+            if e.status == 401:
+                return True                        # the login screen is up
+            return False
+        self.use_api_volume()
+        return True
+
+    async def refresh_volume(self) -> None:
+        """It may have been changed in the Spotify window."""
+        if self.player.reports_volume:
+            return
+        try:
+            await self.api.find_device(self.player.device_name)
+        except SpotifyError:
+            return
+        self.use_api_volume()
+
+    def use_api_volume(self) -> None:
+        if not self.player.reports_volume and self.api.volume_percent is not None:
+            self.np.state.volume = self.api.volume_percent / 100
 
     async def poll(self) -> None:
-        state = await self.mpris.poll()
+        state = await self.player.poll()
         self.np.state = state
-        if state.track_id and state.track_id != self.current_track:
-            self.current_track = state.track_id
-            uri = f"spotify:track:{state.track_id}"
-            self.query_one(Items).mark_playing(uri)
-            self.load_track(state.track_id, state.art_url)
-            self.load_lyrics(state.title, ", ".join(state.artists), state.album, state.length)
-            self.refresh_queue()
+        if state.available and state.key != self.current_key:
+            self.current_key = state.key
+            if state.key:
+                self.track_changed()
+
+    def known_tracks(self) -> list[dict]:
+        listed = self.play_items + [i for i in self.view.get("items", []) if i.kind == "track"]
+        return [i.data for i in listed if i.data] + self.queue_tracks
+
+    @work(exclusive=True, group="track")
+    async def track_changed(self) -> None:
+        state, np = self.np.state, self.np
+        self.load_lyrics(state.title, ", ".join(state.artists), state.album, state.length)
+        np.liked, np.year, np.position_text = False, "", ""
+        track_id, art_url = state.track_id, state.art_url
+        if not track_id:
+            self.current_track = ""
+            found = await resolve.resolve(self.api, state, self.known_tracks())
+            track_id = found["id"] if found else ""
+            if found:
+                images = (found.get("album") or {}).get("images") or []
+                art_url = images[0]["url"] if images else ""
+        self.current_track = track_id
+        self.query_one(Items).mark_playing(f"spotify:track:{track_id}" if track_id else "")
+        self.refresh_queue()
+        await self.load_track(track_id, art_url)
+        await self.refresh_volume()
 
     def tick(self) -> None:
         self.np.refresh()
         self.query_one(Lyrics).update_position(self.np.state.position)
 
-    @work(exclusive=True, group="track")
     async def load_track(self, track_id: str, art_url: str) -> None:
         np = self.np
-        np.liked, np.year, np.position_text = False, "", ""
-        np.image = await cover.fetch(art_url, self.http)
+        if art_url:
+            np.image = await cover.fetch(art_url, self.http)
+        elif not track_id:
+            np.image = cover.decode(await self.player.thumbnail())
         np.refresh()
+        if not track_id:
+            return
         try:
             t = await self.api.track(track_id)
             album = t.get("album", {})
+            if not art_url and album.get("images"):
+                np.image = await cover.fetch(album["images"][0]["url"], self.http)
             np.year = (album.get("release_date") or "")[:4]
             uris = self.play_context.get("uris", [])
             if t.get("uri") in uris:
@@ -343,7 +460,8 @@ class SpotApp(App):
     @work(exclusive=True, group="queue")
     async def refresh_queue(self) -> None:
         try:
-            self.query_one(Queue).set_queue(await self.api.queue())
+            self.queue_tracks = await self.api.queue()
+            self.query_one(Queue).set_queue(self.queue_tracks)
         except SpotifyError:
             pass
 
@@ -376,12 +494,13 @@ class SpotApp(App):
             return
         uri = f"spotify:track:{self.current_track}"
         try:
-            saved = json.loads(LAST_CONTEXT.read_text())
+            saved = json.loads(LAST_CONTEXT.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             saved = {}
         if uri in saved.get("uris", []) and saved.get("origin"):
             self.play_context = {"name": saved.get("name", ""), "uris": saved["uris"]}
-            self.load_track(self.current_track, self.np.state.art_url)   # position in that list
+            self.current_key = ""              # reload: it has a position in that list
+            await self.poll()
             self.open_item(Item(**saved["origin"]), push=False, focus=False)
             return
         try:
@@ -489,13 +608,24 @@ class SpotApp(App):
     async def play(self, context_uri: str | None = None, uris: list[str] | None = None,
                    offset_uri: str | None = None, name: str = "", listed: list[str] | None = None) -> None:
         self.play_context = {"name": name, "uris": listed if listed is not None else (uris or [])}
+        self.play_items = [i for i in self.view.get("items", []) if i.kind == "track"]
         try:
-            await self.api.play(context_uri=context_uri, uris=uris, offset_uri=offset_uri)
+            try:
+                await self.api.play(context_uri=context_uri, uris=uris, offset_uri=offset_uri)
+            except SpotifyError as e:
+                # 404: Spotify was restarted and has another device id now
+                if e.status != 404 or not await self.api.find_device(self.player.device_name):
+                    raise
+                await self.api.play(context_uri=context_uri, uris=uris, offset_uri=offset_uri)
         except SpotifyError as e:
+            if e.status == 404:
+                self.notify("Spotify is not ready to play yet. Check that its app is open and logged in.",
+                            severity="error")
+                return
             self.notify(f"Could not play: {e}", severity="error")
             return
         self.save_context()
-        self.current_track = ""      # force reload of track info with the new context
+        self.current_key = ""        # force reload of track info with the new context
         await asyncio.sleep(0.6)
         await self.poll()
 
@@ -553,30 +683,36 @@ class SpotApp(App):
         await self.poll()
 
     async def action_play_pause(self) -> None:
-        await self._safe(self.mpris.play_pause())
+        await self._safe(self.player.play_pause())
 
     async def action_next(self) -> None:
-        await self._safe(self.mpris.next())
+        await self._safe(self.player.next())
 
     async def action_previous(self) -> None:
-        await self._safe(self.mpris.previous())
+        await self._safe(self.player.previous())
 
     async def action_seek(self, seconds: int) -> None:
-        await self._safe(self.mpris.seek(seconds))
+        await self._safe(self.player.seek(seconds))
 
     async def action_volume(self, delta: int) -> None:
-        target = round(self.np.state.volume * 100) + delta
+        target = max(0, min(100, round(self.np.state.volume * 100) + delta))
         try:
-            await self.mpris.set_volume(target / 100)
+            await self.player.set_volume(target / 100)
         except Exception:
-            await self._safe(self.api.set_volume(target))
+            try:
+                await self.api.set_volume(target)
+            except SpotifyError as e:
+                self.notify(str(e), severity="error")
+                return
+            self.np.state.volume = target / 100
+            self.np.refresh()
             return
         await self._safe(asyncio.sleep(0))
 
     async def action_shuffle(self) -> None:
         on_ = not self.np.state.shuffle
         try:
-            await self.mpris.set_shuffle(on_)
+            await self.player.set_shuffle(on_)
         except Exception:
             await self._safe(self.api.set_shuffle(on_))
             return
@@ -585,7 +721,7 @@ class SpotApp(App):
     async def action_repeat(self) -> None:
         nxt = {"None": "Playlist", "Playlist": "Track", "Track": "None"}[self.np.state.loop]
         try:
-            await self.mpris.set_loop(nxt)
+            await self.player.set_loop(nxt)
         except Exception:
             await self._safe(self.api.set_repeat({"None": "off", "Playlist": "context", "Track": "track"}[nxt]))
             return
@@ -615,31 +751,34 @@ class SpotApp(App):
             self.notify(str(e), severity="error")
 
     async def action_quit_spot(self) -> None:
-        try:
-            if self.np.state.playing:
-                await self.mpris.pause()
-        except Exception:
-            pass
-        if self.started_backend:
-            backend.stop()
+        await self.player.close()
         await self.http.aclose()
         await self.api.close()
         self.exit()
 
 
 def main() -> None:
-    api = Api()   # logs in on first run, before the TUI takes the terminal
+    parser = argparse.ArgumentParser(prog="spot", description="Spotify in the terminal.")
+    parser.add_argument("command", nargs="?", choices=["setup", "doctor"],
+                        help="setup: guided setup again. doctor: check what spot needs.")
+    parser.add_argument("--version", action="version", version=f"spot {__version__} ({env.platform_name()})")
+    args = parser.parse_args()
+    if args.command == "doctor":
+        from spot import doctor
+        raise SystemExit(doctor.main())
+    if not all(s and s.isatty() for s in (sys.stdin, sys.stdout, sys.stderr)):
+        raise SystemExit("spot needs a terminal. Open one and run: spot")
+
     PID_FILE.write_text(str(os.getpid()))
-    app = SpotApp(api)
+    app = SpotApp(Api(auth.load_token() if auth.client_id() else None), force_setup=args.command == "setup")
     try:
         app.run()
     finally:
         if app.return_code:            # crashed: stop the music like a normal quit would
-            subprocess.run(["playerctl", "-p", "spotify", "pause"], capture_output=True)
-            if app.started_backend:
-                backend.stop()
+            app.player.emergency_stop()
         try:
             if PID_FILE.read_text() == str(os.getpid()):
                 PID_FILE.unlink()
         except OSError:
             pass
+    raise SystemExit(app.return_code or 0)

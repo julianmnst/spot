@@ -4,10 +4,45 @@ Spotify in the terminal, with the look of a classic MP3 player: the album cover
 drawn with text characters, track info, progress, your library, search, queue
 and synced lyrics.
 
-spot is a terminal UI built with [Textual](https://textual.textualize.io/). It
-does not play audio itself: it drives the **official Spotify desktop app**,
-which it can start hidden in the background, and reads what is playing through
-MPRIS (D-Bus). Browsing, search and the library go through the Spotify Web API.
+Runs on **Windows**, **WSL** and **Linux**. spot is a terminal UI built with
+[Textual](https://textual.textualize.io/). It does not play audio itself: it
+drives the **official Spotify desktop app**, which it starts out of sight, and
+shows what is playing. Browsing, search and the library go through the Spotify
+Web API.
+
+## Install
+
+**Windows** (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/julianmnst/spot/master/install.ps1 | iex
+```
+
+**WSL and Linux**:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/julianmnst/spot/master/install.sh | sh
+```
+
+No admin rights or sudo, and no Python needed. spot then starts and guides you
+through the rest: it finds the Spotify app, gets you a free Client ID and logs
+you in. Run the same line again to update. From then on:
+
+```sh
+spot
+```
+
+Something not working? `spot doctor` checks everything and says how to fix it.
+To remove it: `uv tool uninstall spot`.
+
+You need Spotify Premium, the Spotify desktop app, and a terminal with true
+color (Windows Terminal has it).
+
+| Where spot runs | Spotify app it uses |
+|---|---|
+| Windows | the one on Windows |
+| WSL | the one on Windows: nothing to install in WSL |
+| Linux | the one on Linux (snap, package or flatpak) |
 
 ## Why not librespot?
 
@@ -29,57 +64,16 @@ for every Premium account the desktop app works for.
 - Vim keys and arrows
 - Optional theme file to match your desktop colors
 
-## Requirements
-
-- Linux with a D-Bus session (MPRIS)
-- The official Spotify desktop app (`spotify` in `PATH`, e.g. the snap), logged in
-- Spotify Premium
-- Python 3.12 or newer
-- A terminal with true color support
-- Optional: [Hyprland](https://hyprland.org/), to keep the Spotify window hidden
-  in a special workspace (see below)
-
-## Install
-
-```sh
-git clone https://github.com/matiasafur/spot.git
-cd spot
-python3 -m venv .venv
-.venv/bin/pip install -e .
-ln -s "$PWD/.venv/bin/spot" ~/.local/bin/spot
-```
-
-## Set up your Spotify app
-
-spot uses your own Spotify app to talk to the Web API (free, no client secret
-needed):
-
-1. Open the [Spotify developer dashboard](https://developer.spotify.com/dashboard)
-   and click **Create app**.
-2. Set the redirect URI to `http://127.0.0.1:8989/login` (exactly this) and
-   select **Web API**.
-3. Copy the app's **Client ID** into `~/.config/spot/config.toml`:
-
-   ```toml
-   client_id = "your-client-id"
-   ```
-
-   or set the `SPOT_CLIENT_ID` environment variable.
-
-The first time you run `spot` it opens your browser to log in. The token is
-stored in `~/.local/state/spot/token.json`.
-
-Apps in development mode only work for the Spotify accounts you add in the
-dashboard (**User Management**); your own account works out of the box.
-
 ## Usage
 
-```sh
-spot
-```
-
 If the Spotify app is not running, spot starts it and closes it again when you
-quit. Quitting with `q` pauses the music.
+quit. Quitting with `q`, or closing the terminal, pauses the music.
+
+| Command | |
+|---|---|
+| `spot` | Start |
+| `spot doctor` | Check what spot needs |
+| `spot setup` | Go through the guided setup again |
 
 | Key | Action |
 |---|---|
@@ -110,18 +104,19 @@ quit. Quitting with `q` pauses the music.
 
 ## Configuration
 
-`~/.config/spot/config.toml`:
+`~/.config/spot/config.toml`, on Windows `%APPDATA%\spot\config.toml`:
 
 ```toml
 client_id = "your-client-id"
 cover_style = "halfblocks"   # halfblocks | pixels | ascii | ascii-color | braille | braille-color
+player = "auto"              # auto | windows | linux: WSL can use either Spotify app
 ```
 
-Changes apply while spot is running.
+The setup writes the Client ID for you. Cover changes apply while spot is running.
 
 ### Colors
 
-spot reads its colors from `~/.config/spot/theme.json` and reloads them when the
+spot reads its colors from `theme.json` next to `config.toml` and reloads them when the
 file changes, so a theme switcher script can write it. Hex colors without `#`:
 
 ```json
@@ -155,7 +150,18 @@ These come from the Spotify Web API for apps in development mode:
 - The track list of playlists you do not own is not available. They still play,
   and the player shows what is playing.
 - The Web API player state is not used: it can be stale for the desktop app.
-  Everything about the current track comes from MPRIS.
+  Everything about the current track comes from the system: MPRIS on Linux,
+  Windows media controls on Windows and WSL.
+- Apps in development mode only work for the accounts you add in the dashboard
+  (**User Management**); your own account works out of the box.
+- Windows does not report Spotify's track ids, so spot looks them up by title,
+  artist, album and length. Local files have no id and cannot be liked.
+
+## Development
+
+```sh
+uv run --extra test pytest
+```
 
 ## License
 

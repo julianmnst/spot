@@ -12,30 +12,35 @@ the design decisions. This repo is PUBLIC.
 - **Audio comes from the official Spotify app**, started hidden. librespot-based
   playback is refused by Spotify for some accounts (`audio key 0x0001`), so do
   not add a librespot backend.
-- **Playback state comes from MPRIS** (`spot/mpris.py`). Never read it from the
+- **Playback state comes from the system**, behind `spot/player.py`: MPRIS on Linux
+  (`spot/mpris.py`), Windows media controls on Windows **and WSL** (`spot/smtc.py`
+  talks JSON lines to `spot/bridge.ps1`). Never read it from the
   Web API `/me/player`: it can be frozen for the desktop device.
 - Spotify Web API limits for development-mode apps: `/playlists/{id}/items` only
   works for playlists the user owns (`/tracks` is 403); liking uses `/me/library`.
   Some endpoints answer 200 with a non-JSON body (`Api.request` handles it).
 - **Text must measure the same in Rich and the terminal**: pass every displayed
   name through `textfit.clean()` (joined emoji break borders in Alacritty).
-- `q`, SIGTERM and crashes must pause the music and close the hidden app if spot
+- `bridge.ps1` runs on Windows PowerShell 5.1: ASCII only, and mind its overloads
+  (`[Math]::Max(0, 0.4)` is 0). When its stdin closes it stops the music; that is
+  how crashes and closed terminals are handled on Windows.
+- Windows reports no track id (`spot/resolve.py` finds it) and no volume (Web API).
+- `[spotify] <defunct>` is not a running app: see `app_linux.pids`.
+- Every problem the user can hit needs words and a fix on screen (`player.Problem`,
+  `spot/setup.py`, `spot/doctor.py`), never a traceback.
+- `q`, SIGTERM, SIGHUP and crashes must pause the music and close the hidden app if spot
   started it.
 
 ## Testing
 
-- Run headless with Textual's `app.run_test(size=(w, h))` + pilot; check panes,
-  focus and layout at several sizes (e.g. 90x23, 90x48, 183x48, 183x23).
-- `app.save_screenshot()` gives an SVG; render it to PNG (headless Chrome) to look
-  at it. Put test scripts and screenshots outside the repo.
-- Set `app.started_backend = False` before exiting a test so it does not close
-  the user's Spotify app. Tests that play, like or queue touch the real account:
-  say so and keep them minimal.
+- `uv run --extra test pytest`, on Linux/WSL and on Windows. The tests use fakes and
+  temporary folders; the one that runs the real bridge only reads.
+- Check layouts with `app.run_test(size=(w, h))` (e.g. 90x23, 90x48, 183x48, 183x23).
+  Keep screenshots out of the repo.
+- Trying it for real plays, likes or queues on a real account: say so and keep it minimal.
 
 ## Install / dev
 
-```sh
-python3 -m venv .venv && .venv/bin/pip install -e .
-```
+`install.sh` / `install.ps1` install with uv. `SPOT_SOURCE=file:///path` installs a checkout.
 
 Commit messages in English, no Co-Authored-By trailers.

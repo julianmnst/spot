@@ -11,8 +11,8 @@ and the Web API `/me/player` state is frozen for the desktop device. So:
 
 | Part | Source |
 |---|---|
-| Audio | Official Spotify app (snap), started hidden in Hyprland `special:spotify` |
-| Now playing, progress, play/pause/next/prev, volume, shuffle, repeat | MPRIS over D-Bus from the official app |
+| Audio | Official Spotify app, started hidden (Hyprland `special:spotify`) or minimized (Windows) |
+| Now playing, progress, play/pause/next/prev, volume, shuffle, repeat | Linux: MPRIS over D-Bus. Windows and WSL: Windows media controls (`bridge.ps1`) |
 | Search, library, playlists, albums, queue, start playback, like | Spotify Web API (your own app client ID from `config.toml`, PKCE, no secret) |
 | Lyrics (synced when available) | LRCLIB (lrclib.net) |
 | Position in album/playlist (`Track 3/12`) | Context remembered by spot when it starts playback + track list from the Web API |
@@ -103,14 +103,6 @@ Vim + arrows, both always work.
 
 Spotify API limits found (dev-mode app): track lists of playlists you do not own
 are not available (they can still be played); liking uses `/me/library`.
-
-## Install
-
-```
-git clone git@github.com:matiasafur/spot.git ~/projects/spot
-cd ~/projects/spot && python3 -m venv .venv && .venv/bin/pip install -e .
-ln -sf ~/projects/spot/.venv/bin/spot ~/.local/bin/spot
-```
 
 ## Quit
 

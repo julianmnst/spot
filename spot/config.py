@@ -1,8 +1,10 @@
 """Paths and constants."""
 
 import os
+import sys
 from pathlib import Path
 
+DASHBOARD_URL = "https://developer.spotify.com/dashboard/create"
 REDIRECT_URI = "http://127.0.0.1:8989/login"
 SCOPES = " ".join([
     "user-read-private",
@@ -17,9 +19,16 @@ SCOPES = " ".join([
 ])
 
 _home = Path.home()
-CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME", _home / ".config")) / "spot"
-STATE_DIR = Path(os.environ.get("XDG_STATE_HOME", _home / ".local/state")) / "spot"
-CACHE_DIR = Path(os.environ.get("XDG_CACHE_HOME", _home / ".cache")) / "spot"
+if sys.platform == "win32":
+    _roaming = Path(os.environ.get("APPDATA") or _home / "AppData/Roaming")
+    _local = Path(os.environ.get("LOCALAPPDATA") or _home / "AppData/Local")
+    CONFIG_DIR = _roaming / "spot"
+    STATE_DIR = _local / "spot" / "state"
+    CACHE_DIR = _local / "spot" / "cache"
+else:
+    CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME") or _home / ".config") / "spot"
+    STATE_DIR = Path(os.environ.get("XDG_STATE_HOME") or _home / ".local/state") / "spot"
+    CACHE_DIR = Path(os.environ.get("XDG_CACHE_HOME") or _home / ".cache") / "spot"
 
 TOKEN_FILE = STATE_DIR / "token.json"
 PID_FILE = STATE_DIR / "spot.pid"

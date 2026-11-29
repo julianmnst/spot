@@ -28,6 +28,15 @@ async def fetch(url: str, client: httpx.AsyncClient) -> Image.Image | None:
         return None
 
 
+def decode(data: bytes | None) -> Image.Image | None:
+    if not data:
+        return None
+    try:
+        return Image.open(io.BytesIO(data)).convert("RGB")
+    except Exception:
+        return None
+
+
 STYLES = ["halfblocks", "pixels", "ascii", "ascii-color", "braille", "braille-color"]
 
 ASCII_RAMP = " .:-=+*#%@"

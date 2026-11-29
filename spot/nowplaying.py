@@ -1,10 +1,12 @@
 """Classic MP3-player panel: cover, track info, status, position, progress."""
 
+import textwrap
+
 from rich.text import Text
 from textual.widget import Widget
 
 from spot import cover, theme
-from spot.mpris import State
+from spot.player import State
 from spot.textfit import clean
 
 
@@ -31,6 +33,7 @@ class NowPlaying(Widget, can_focus=True):
     def __init__(self, **kw) -> None:
         super().__init__(**kw)
         self.state = State()
+        self.notice = ["Starting Spotify…"]   # shown until there is something to show
         self.image = None
         self.year = ""
         self.position_text = ""
@@ -41,10 +44,17 @@ class NowPlaying(Widget, can_focus=True):
     def c(self, key: str) -> str:
         return "#" + self.pal[key]
 
+    def notice_lines(self, width: int) -> list[Text]:
+        lines: list[Text] = []
+        for i, part in enumerate(self.notice):
+            for row in textwrap.wrap(clean(part), max(width, 10)):
+                lines.append(Text(row, style=self.c("fg") if i == 0 and len(self.notice) > 1 else self.c("muted")))
+        return lines
+
     def info_lines(self, width: int) -> list[Text]:
         s, c = self.state, self.c
         if not s.available:
-            return [Text("Starting Spotify…", style=c("muted"))]
+            return self.notice_lines(width)
         if not s.title:
             return [Text("Nothing playing", style=f"bold {c('fg')}"),
                     Text("Press / to search, 1 for your library", style=c("muted"))]

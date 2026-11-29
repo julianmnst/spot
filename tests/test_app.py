@@ -1,0 +1,226 @@
+import pytest
+from conftest import CID, TOKEN, TRACKS, FakeApi, FakePlayer
+
+from spot import app as app_module
+from spot import auth, lyrics, settings
+from spot.api import SpotifyError
+from spot.app import SpotApp
+from spot.config import REDIRECT_URI
+from spot.panes import Items
+from spot.player import PlayerError, Problem
+from spot.setup import SetupScreen
+
+
+@pytest.fixture(autouse=True)
+def offline(monkeypatch):
+    async def no_lyrics(*a):
+        return [], ""
+
+    async def no_cover(*a):
+        return None
+
+    monkeypatch.setattr(lyrics, "fetch", no_lyrics)
+    monkeypatch.setattr(app_module.cover, "fetch", no_cover)
+    monkeypatch.setattr(auth, "check_client_id", lambda cid: cid == CID)
+    monkeypatch.setattr(auth, "fetch_me", lambda token: {"product": "premium"})
+    monkeypatch.setattr(auth, "refresh", lambda token: token)
+    monkeypatch.setattr(auth.Login, "start", lambda self: None)
+    monkeypatch.setattr(auth.Login, "finish", lambda self: {**TOKEN, "access_token": self.result["code"]})
+
+
+def make(configured=True, **kw):
+    if configured:
+        settings.update(client_id=CID)
+    return SpotApp(FakeApi(dict(TOKEN) if configured else None), FakePlayer(**kw))
+
+
+async def until(pilot, condition, timeout=8):
+    for _ in range(int(timeout / 0.05)):
+        if condition():
+            return
+        await pilot.pause(0.05)
+    raise AssertionError("timed out")
+
+
+def text(app, wid):
+    return str(app.screen.query_one(wid).render())
+
+
+@pytest.mark.parametrize("size", [(90, 23), (90, 48), (183, 48), (183, 23), (40, 12)])
+async def test_layouts(size):
+    app = make()
+    async with app.run_test(size=size) as pilot:
+        await until(pilot, lambda: app.current_track == "t1")
+        assert app.np.state.title == "One"
+
+
+async def test_track_without_id_is_found_and_marked():
+    app = make()
+    async with app.run_test(size=(183, 48)) as pilot:
+        await until(pilot, lambda: app.np.position_text == "Track 1/3")
+        assert app.np.year == "1995"
+        app.player.song = TRACKS[1]
+        await until(pilot, lambda: app.current_track == "t2" and app.np.position_text == "Track 2/3")
+        assert app.query_one(Items).current_uri == "spotify:track:t2"
+
+
+async def test_keys():
+    app = make()
+    async with app.run_test(size=(183, 48)) as pilot:
+        await until(pilot, lambda: app.current_track == "t1" and app.np.state.volume == 0.8)
+        await pilot.press("space", "full_stop", "comma", "minus", "s")
+        await pilot.pause(0.5)
+        assert [c for c in app.player.calls if c != "open"] == ["play_pause", "seek 10", "seek -10", "shuffle True"]
+        assert "volume 75" in app.api.calls and app.np.state.volume == 0.75
+        await pilot.press("q")
+    assert app.player.calls[-1] == "close"
+
+
+async def test_play_finds_the_device_again_after_spotify_restarts():
+    app = make()
+    async with app.run_test(size=(183, 48)) as pilot:
+        await until(pilot, lambda: app.query_one(Items).items and app.current_track)
+        app.api.play_error = SpotifyError("404 Device not found", 404)
+        await app.play_track(app.query_one(Items).items[1])
+        assert len([c for c in app.api.calls if c[0] == "play"]) == 2
+
+
+async def test_player_problem_is_explained_and_retried():
+    app = make(open_error=PlayerError(Problem("Spotify is broken.", "Fix it like this.")))
+    async with app.run_test(size=(120, 23)) as pilot:
+        app.player.available = False
+        await until(pilot, lambda: app.np.notice[:2] == ["Spotify is broken.", "Fix it like this."])
+        assert "Fix it like this." in app.np.render().plain
+
+
+async def test_login_expires_while_running():
+    app = make()
+    async with app.run_test(size=(120, 48)) as pilot:
+        await until(pilot, lambda: app.current_track == "t1")
+        app.api.on_login_expired()
+        await until(pilot, lambda: isinstance(app.screen, SetupScreen) and app.screen.login)
+        await pilot.pause()
+        assert "log in again" in text(app, "#error")
+        login = app.screen.login
+        login.submit(f"{REDIRECT_URI}?code=fresh&state={login.state}")
+        await until(pilot, lambda: not isinstance(app.screen, SetupScreen))
+        assert app.api.token["access_token"] == "fresh"
+
+
+# ── Guided setup ───────────────────────────────────────────────
+async def setup_at(pilot, app, step):
+    await until(pilot, lambda: isinstance(app.screen, SetupScreen) and app.screen.step == step)
+    await pilot.pause(0.1)
+
+
+async def test_first_run(opened):
+    app = make(configured=False)
+    async with app.run_test(size=(120, 40)) as pilot:
+        await setup_at(pilot, app, "client")
+        assert REDIRECT_URI in text(app, "#body")
+        await pilot.press("enter")                        # Open dashboard
+        await pilot.pause()
+        assert "developer.spotify.com" in opened[0]
+        assert app.focused.id == "entry"
+        app.focused.value = f" {CID} "                    # paste: no Enter needed
+        await setup_at(pilot, app, "login")
+        await until(pilot, lambda: app.screen.login and len(opened) == 2)
+        assert "accounts.spotify.com" in opened[1] and settings.load()["client_id"] == CID
+        login = app.screen.login
+        app.screen.query_one("#entry").value = f"{REDIRECT_URI}?code=ok&state={login.state}"
+        await until(pilot, lambda: app.current_track == "t1")
+        assert app.api.token["access_token"] == "ok"
+
+
+async def test_wrong_client_id():
+    app = make(configured=False)
+    async with app.run_test(size=(120, 40)) as pilot:
+        await setup_at(pilot, app, "client")
+        app.screen.query_one("#entry").focus()
+        app.screen.query_one("#entry").value = "not it"
+        await pilot.press("enter")
+        await until(pilot, lambda: "32 characters" in text(app, "#error"))
+        app.screen.query_one("#entry").value = "f" * 32
+        await until(pilot, lambda: "does not know" in text(app, "#error"))
+        assert not settings.load()["client_id"]
+
+
+async def test_client_id_from_windows():
+    app = make(configured=False, shared=CID)
+    async with app.run_test(size=(120, 40)) as pilot:
+        await setup_at(pilot, app, "login")
+        assert settings.load()["client_id"] == CID
+
+
+async def test_spotify_missing_then_installed(opened):
+    app = make(configured=False, problem=Problem("Spotify is not installed.", "Get it.", url="https://example.com"))
+    async with app.run_test(size=(120, 40)) as pilot:
+        await until(pilot, lambda: "not installed" in text(app, "#body"))
+        await pilot.press("tab", "enter")
+        await pilot.pause()
+        assert opened == ["https://example.com"]
+        app.player.problem = None
+        await pilot.press("shift+tab", "enter")
+        await setup_at(pilot, app, "client")
+
+
+@pytest.mark.parametrize("code,message", [(1, "did not work"), (0, "")])
+async def test_automatic_install(opened, code, message):
+    import sys
+    problem = Problem("Not installed.", "Get it.", install=[sys.executable, "-c", f"raise SystemExit({code})"],
+                      url="https://example.com")
+    app = make(configured=False, problem=problem)
+    async with app.run_test(size=(120, 40)) as pilot:
+        await until(pilot, lambda: "Not installed" in text(app, "#body"))
+        if code == 0:
+            app.player.problem = None
+        await pilot.press("enter")
+        if code:
+            await until(pilot, lambda: message in text(app, "#error"))
+            assert opened == ["https://example.com"]
+        else:
+            await setup_at(pilot, app, "client")
+
+
+async def test_denied_then_again(monkeypatch):
+    app = make(configured=False, shared=CID)
+
+    def finish(self):
+        if "error" in self.result:
+            raise auth.AuthError("You did not give spot access.")
+        return dict(TOKEN)
+
+    monkeypatch.setattr(auth.Login, "finish", finish)
+    async with app.run_test(size=(120, 40)) as pilot:
+        await until(pilot, lambda: isinstance(app.screen, SetupScreen) and app.screen.login)
+        first = app.screen.login
+        first.submit(f"{REDIRECT_URI}?error=access_denied&state={first.state}")
+        await until(pilot, lambda: "did not give" in text(app, "#error"))
+        await pilot.press("enter")
+        await until(pilot, lambda: app.screen.login and app.screen.login is not first)
+
+
+async def test_not_premium(monkeypatch):
+    monkeypatch.setattr(auth, "fetch_me", lambda token: {"product": "free"})
+    app = make(configured=False, shared=CID)
+    async with app.run_test(size=(120, 40)) as pilot:
+        await until(pilot, lambda: isinstance(app.screen, SetupScreen) and app.screen.login)
+        login = app.screen.login
+        login.submit(f"{REDIRECT_URI}?code=ok&state={login.state}")
+        await until(pilot, lambda: "not Premium" in text(app, "#error"))
+
+
+async def test_player_keys_are_off_during_setup():
+    app = make(configured=False, problem=Problem("Not installed.", "Get it."))
+    async with app.run_test(size=(120, 40)) as pilot:
+        await until(pilot, lambda: "Not installed" in text(app, "#body"))
+        await pilot.press("n", "1", "slash", "s")
+        await pilot.pause(0.2)
+        assert app.player.calls == [] and isinstance(app.screen, SetupScreen)
+
+
+async def test_setup_fits_a_small_terminal():
+    app = make(configured=False)
+    async with app.run_test(size=(60, 18)) as pilot:
+        await setup_at(pilot, app, "client")
+        assert app.focused.id == "primary" and app.focused.region.height > 0
