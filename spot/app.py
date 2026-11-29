@@ -355,6 +355,8 @@ class SpotApp(App):
         self.np.refresh()
 
     def watch_theme_file(self) -> None:
+        if self.closing():
+            return
         m = theme.mtime()
         if m != self.theme_mtime:
             self.theme_mtime = m
@@ -393,6 +395,8 @@ class SpotApp(App):
             self.minis_timer = self.set_timer(0.3, self.refresh_minis)
 
     def refresh_minis(self) -> None:
+        if self.closing():
+            return
         self.minis_timer = None
         for pane in (Library, Items, Queue):
             self.query_one(pane).refresh_minis()
@@ -509,10 +513,18 @@ class SpotApp(App):
         await self.load_track(track_id, art_url)
         await self.refresh_volume()
 
+    def closing(self) -> bool:
+        """Timers can fire once more while the panes are already being removed."""
+        return not self.is_running or not self.query(Lyrics) or not self.query(NowPlaying)
+
     def tick(self) -> None:
+        if self.closing():
+            return
         self.np.refresh()
 
     def tick_lyrics(self) -> None:
+        if self.closing():
+            return
         self.query_one(Lyrics).update_position(self.np.state.position)
 
     async def load_track(self, track_id: str, art_url: str) -> None:
