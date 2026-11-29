@@ -50,18 +50,25 @@ def test_gray_covers_stay_gray():
         assert max(v) - min(v) <= 3
 
 
-@pytest.mark.parametrize("font", [big.FINE, big.COARSE])
+@pytest.mark.parametrize("font", [big.CLEAR, big.SMALL, big.PLAIN])
 @pytest.mark.parametrize("text", ["Año ¿qué?", "mW.", "It isn't right, but", "Привет Ελλάδα"])
 def test_big_letters(font, text):
     assert font.supported(text) and not font.supported("日本")
-    top, bottom = font.render(text)
-    assert len(top) == len(bottom) == font.width(text)
-    assert top.strip() or bottom.strip()
+    rows = font.render(text)
+    assert len(rows) == font.rows and {len(r) for r in rows} == {font.width(text)}
+    assert "".join(rows).strip()
+
+
+def test_nothing_is_cut_off():
+    for font in (big.CLEAR, big.SMALL, big.PLAIN):
+        tail = [r for r in font.glyphs["g"][-2:]]
+        assert any("#" in r for r in tail), font.file
+        assert any("#" in r for r in font.glyphs["Ñ"][:2]), font.file
 
 
 def test_letters_differ():
-    for font in (big.FINE, big.COARSE):
-        for pair in ("mn", "wu", "MN", "HM", "WU", "MH"):
+    for font in (big.CLEAR, big.SMALL, big.PLAIN):
+        for pair in ("mn", "wu", "MN", "HM", "WU", "MH", "gq", "ij", "vu", "ce"):
             assert font.render(pair[0]) != font.render(pair[1])
 
 
@@ -82,12 +89,27 @@ def test_block_characters():
         assert cell_len(ch) == cell_len(big.OCTANTS[bits]) == 1
 
 
-@pytest.mark.parametrize("name,value,fine", [("WT_SESSION", "x", True), ("TERM", "xterm-kitty", True), ("TERM", "dumb", False)])
-def test_font_for_the_terminal(monkeypatch, name, value, fine):
+@pytest.mark.parametrize("vars,windows,modern,wsl,octants", [
+    ({"WT_SESSION": "x"}, True, False, False, True),
+    ({}, True, True, False, True),                     # Windows Terminal, opened from the Start menu
+    ({}, True, False, False, False),                   # the old console
+    ({"TERM_PROGRAM": "vscode"}, True, True, False, False),
+    ({}, False, False, True, True),
+    ({"TERM": "xterm-kitty"}, False, False, False, True),
+    ({"TERM": "xterm-256color"}, False, False, False, False),
+])
+def test_font_for_the_terminal(monkeypatch, vars, windows, modern, wsl, octants):
     for var in ("WT_SESSION", "TERM", "TERM_PROGRAM"):
         monkeypatch.delenv(var, raising=False)
-    monkeypatch.setenv(name, value)
-    assert big.font() is (big.FINE if fine else big.COARSE)
+    for var, value in vars.items():
+        monkeypatch.setenv(var, value)
+    monkeypatch.setattr(big.env, "IS_WINDOWS", windows)
+    monkeypatch.setattr(big.env, "is_wsl", lambda: wsl)
+    monkeypatch.setattr(big, "_modern_console", lambda: modern)
+    assert big.octants_work() is octants
+    assert big.font(90, 40) is (big.CLEAR if octants else big.PLAIN)
+    assert big.font(60, 14) is (big.SMALL if octants else None)
+    assert big.font(30, 40) is None
 
 
 def test_miniature_keeps_its_two_halves():

@@ -30,7 +30,7 @@ async def test_current_line_stays_in_the_middle(size, centered):
             pane.update_position(LINES[i][0] + 1)
             await pilot.pause(0.4)
             rows = current_row(pane)
-            assert len(rows) == len(pane._rows[i]), i
+            assert len(rows) == sum(bool(r.plain.strip()) for r in pane._rows[i]), i
             assert abs((rows[0] + rows[-1]) / 2 - size[1] / 2) <= 1.5, (i, rows)
 
 

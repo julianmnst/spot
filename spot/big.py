@@ -1,15 +1,16 @@
-"""Text at twice the size, drawn with pixels smaller than a cell. Two rows high:
+"""Large text, drawn with pixels smaller than a cell.
 
-  octants   2x4 pixels per cell, a 5x8 font: easy to read, needs a recent terminal
-  sextants  2x3 pixels per cell, a 4x6 font: for the rest
+  octants   2x4 pixels per cell, for terminals known to draw them
+  sextants  2x3 pixels per cell, for the rest
 """
 
 import functools
 import os
 from pathlib import Path
 
-FONTS = Path(__file__).with_name("fonts")          # both fonts are public domain
-ROWS = 2
+from spot import env
+
+FONTS = Path(__file__).with_name("fonts")          # public domain; only the scripts lyrics use
 
 # ── Block characters ───────────────────────────────────────────
 _SEXTANTS = {0: " ", 21: "▌", 42: "▐", 63: "█"}
@@ -39,27 +40,48 @@ def pixels(ch: str) -> tuple[int, int] | None:
     return (_SEXTANT_BITS[ch], 3) if ch in _SEXTANT_BITS else None
 
 
+def _modern_console() -> bool:
+    """Windows: is there a terminal of today behind (Windows Terminal), or the old console?
+    Windows Terminal only sets WT_SESSION in shells it starts, not when it takes over a
+    window opened from the Start menu."""
+    try:
+        import ctypes
+        name = ctypes.create_unicode_buffer(64)
+        ctypes.windll.kernel32.GetConsoleWindow.restype = ctypes.c_void_p
+        ctypes.windll.user32.GetClassNameW(ctypes.c_void_p(ctypes.windll.kernel32.GetConsoleWindow()), name, 64)
+        return name.value == "PseudoConsoleWindow"
+    except (AttributeError, OSError):
+        return False
+
+
 def octants_work() -> bool:
     """Terminals known to draw them (Windows Terminal does with its own font)."""
     e = os.environ
-    return bool(e.get("WT_SESSION") or e.get("TERM") in ("xterm-kitty", "xterm-ghostty", "foot", "foot-extra")
-                or e.get("TERM_PROGRAM") == "ghostty")
+    if e.get("WT_SESSION") or e.get("TERM") in ("xterm-kitty", "xterm-ghostty", "foot", "foot-extra") \
+            or e.get("TERM_PROGRAM") == "ghostty":
+        return True
+    if e.get("TERM_PROGRAM"):                     # another one, e.g. vscode
+        return False
+    return _modern_console() if env.IS_WINDOWS else env.is_wsl()
 
 
 # ── Fonts ──────────────────────────────────────────────────────
 class Font:
-    def __init__(self, file: str, height: int, proportional: bool, fixes: dict[str, list[str]]) -> None:
-        self.file, self.height, self.proportional = file, height, proportional
-        self.fixes = fixes                         # letters drawn better than in the file
+    def __init__(self, file: str, height: int, per_cell: int, fixes: dict[str, list[str]] | None = None) -> None:
+        self.file, self.height, self.per_cell = file, height, per_cell
+        self.rows = height // per_cell             # in cells
+        self.fixes = fixes or {}                   # letters drawn better than in the file
 
     @functools.cached_property
     def glyphs(self) -> dict[str, list[str]]:
         """Character -> rows of '#' and '.'."""
         glyphs: dict[str, list[str]] = {}
-        code, advance, box, rows = -1, 0, (0, 0, 0, 0), None
+        code, advance, box, rows, below = -1, 0, (0, 0, 0, 0), None, 0
         for line in (FONTS / self.file).read_text(encoding="latin-1").splitlines():
             key, _, rest = line.partition(" ")
-            if key == "ENCODING":
+            if key == "FONTBOUNDINGBOX":
+                below = -int(rest.split()[3])      # rows under the baseline
+            elif key == "ENCODING":
                 code = int(rest)
             elif key == "DWIDTH":
                 advance = int(rest.split()[0])
@@ -71,20 +93,18 @@ class Font:
                 w, h, dx, dy = box
                 cell = ["." * advance] * self.height
                 for y, bits in enumerate(rows):
-                    at = y + self.height - 1 - (h + dy)
+                    at = y + self.height - below - (h + dy)
                     if 0 <= at < self.height:
                         cell[at] = ("." * dx + bits[:w]).ljust(advance, ".")[:advance]
                 if code >= 0:
-                    glyphs[chr(code)] = self._trim(cell) if self.proportional else cell
+                    glyphs[chr(code)] = self._trim(cell)
                 rows = None
             elif rows is not None:
                 rows.append("".join(f"{int(d, 16):04b}" for d in line.strip()).replace("0", ".").replace("1", "#"))
         for ch, rows in self.fixes.items():
             w = max(map(len, rows)) + 1
-            w += 0 if self.proportional else w % 2       # whole cells
             glyphs[ch] = [r.ljust(w, ".") for r in rows + [""] * (self.height - len(rows))]
-        if self.proportional:
-            glyphs[" "] = ["...."] * self.height
+        glyphs[" "] = ["...."] * self.height
         return glyphs
 
     @staticmethod
@@ -102,38 +122,38 @@ class Font:
         return (px + 1) // 2
 
     @functools.lru_cache(maxsize=1024)
-    def render(self, text: str) -> tuple[str, str]:
+    def render(self, text: str) -> tuple[str, ...]:
         lines = ["".join(self.glyphs[c][y] for c in text) for y in range(self.height)]
-        per_cell = self.height // ROWS
-        draw = OCTANTS.__getitem__ if per_cell == 4 else sextant
+        draw = OCTANTS.__getitem__ if self.per_cell == 4 else sextant
         out = []
-        for top in range(0, self.height, per_cell):
+        for top in range(0, self.height, self.per_cell):
             row = ""
             for x in range(0, len(lines[0]), 2):
                 bits = 0
-                for y in range(per_cell):
+                for y in range(self.per_cell):
                     pair = lines[top + y][x:x + 2].ljust(2, ".")
                     bits |= ((pair[0] == "#") | (pair[1] == "#") << 1) << 2 * y
                 row += draw(bits)
             out.append(row)
-        return out[0], out[1]
+        return tuple(out)
 
 
-FINE = Font("misc-fixed-5x8.bdf", 8, True, {
+CLEAR = Font("misc-fixed-6x12.bdf", 12, 4)
+SMALL = Font("misc-fixed-5x8.bdf", 8, 4, {
     "M": ["", "#...#", "##.##", "#.#.#", "#.#.#", "#...#", "#...#"],
     "W": ["", "#...#", "#...#", "#.#.#", "#.#.#", "#.#.#", ".#.#."],
     ".": ["", "", "", "", "", "##", "##"],
     ",": ["", "", "", "", "", "##", "##", "#."],
-    "’": ["", "##", "##", "#."],
+    "\u2019": ["", "##", "##", "#."],
     "'": ["", "#", "#"],
 })
-COARSE = Font("misc-fixed-4x6.bdf", 6, False, {
-    "m": ["", "##.#.", "#.#.#", "#.#.#", "#.#.#"],
-    "w": ["", "#...#", "#.#.#", "#.#.#", ".#.#."],
-    "M": ["#...#", "##.##", "#.#.#", "#...#", "#...#"],
-    "W": ["#...#", "#...#", "#.#.#", "#.#.#", ".#.#."],
-})
+PLAIN = Font("misc-fixed-6x9.bdf", 9, 3)           # without octants
 
 
-def font() -> Font:
-    return FINE if octants_work() else COARSE
+def font(cols: int, rows: int) -> Font | None:
+    """The one that suits a pane. None: too small, or no letters worth drawing."""
+    if cols < 50 or rows < 10:
+        return None
+    if not octants_work():
+        return PLAIN if rows >= 20 and cols >= 70 else None
+    return CLEAR if rows >= 18 else SMALL

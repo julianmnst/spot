@@ -277,8 +277,7 @@ class Lyrics(VerticalScroll, can_focus=True):
         self.accent = "#7e9cd8"
         self.centered = False
         self.want_big = True
-        self.font = big.font()
-        self.big = False                       # drawn with big letters right now
+        self.font: big.Font | None = None
         self.body = Static("")
         self._rows: list[list[Text]] = []      # wrapped rows of each line
         self._offsets: list[int] = []          # first row of each line
@@ -315,12 +314,12 @@ class Lyrics(VerticalScroll, can_focus=True):
         """Wrap here instead of leaving it to the widget: the row of each line has to be known."""
         self._width = max(self.size.width - 2, 8)
         self._height = max(self.size.height, 1)
-        self.big = self.want_big and self.centered and self._width >= 50 and self._height >= 12
+        self.font = big.font(self._width, self._height) if self.want_big and self.centered else None
         self._rows, self._offsets, n = [], [], 0
         for _, line in self.synced:
             rows: list[Text] = []
             for part in self._wrap(line or "♪"):
-                if self.big and self.font.supported(part):
+                if self.font and self.font.supported(part):
                     rows += [Text(r) for r in self.font.render(part)]
                 else:
                     rows.append(Text(part))
@@ -329,7 +328,7 @@ class Lyrics(VerticalScroll, can_focus=True):
             n += len(rows) + (1 if self.centered else 0)
 
     def _wrap(self, line: str) -> list[str]:
-        fits_big = self.big and self.font.supported(line)
+        fits_big = self.font and self.font.supported(line)
         return (wrap(line, self._width, self.font.width) if fits_big else wrap(line, self._width)) or ["♪"]
 
     def _draw(self) -> None:
