@@ -151,7 +151,8 @@ file changes, so a theme switcher script can write it. Hex colors without `#`:
 
 Without the file spot uses Kanagawa colors. They show when `cover_colors` is off.
 
-Big lyrics and miniatures use sextant characters. Windows Terminal, kitty, WezTerm,
+Big lyrics use octant characters in Windows Terminal, kitty, Ghostty and foot, and
+sextants elsewhere; miniatures use sextants. Windows Terminal, kitty, WezTerm,
 foot, Ghostty and Alacritty have them; elsewhere turn them off with `b` and `m`.
 
 ### Hyprland

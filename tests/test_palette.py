@@ -1,5 +1,7 @@
 import colorsys
 import random
+import sys
+import unicodedata
 
 import pytest
 from PIL import Image
@@ -48,13 +50,44 @@ def test_gray_covers_stay_gray():
         assert max(v) - min(v) <= 3
 
 
-def test_big_letters():
-    top, bottom = big.render("Año ¿qué?")
-    assert len(top) == len(bottom) == 9 * big.COLS
-    assert len(big.render("mW")[0]) == big.width("mW") == 6
-    assert big.supported("Привет Ελλάδα ñ ç") and not big.supported("日本")
-    for bits in range(1, 63):
-        assert big.sextant_bits(big.sextant(bits)) == bits
+@pytest.mark.parametrize("font", [big.FINE, big.COARSE])
+@pytest.mark.parametrize("text", ["Año ¿qué?", "mW.", "It isn't right, but", "Привет Ελλάδα"])
+def test_big_letters(font, text):
+    assert font.supported(text) and not font.supported("日本")
+    top, bottom = font.render(text)
+    assert len(top) == len(bottom) == font.width(text)
+    assert top.strip() or bottom.strip()
+
+
+def test_letters_differ():
+    for font in (big.FINE, big.COARSE):
+        for pair in ("mn", "wu", "MN", "HM", "WU", "MH"):
+            assert font.render(pair[0]) != font.render(pair[1])
+
+
+def test_block_characters():
+    assert len(set(big.OCTANTS)) == 256
+    if sys.version_info >= (3, 14):                # its Unicode has their names
+        for bits, ch in enumerate(big.OCTANTS):
+            if 0x1CD00 <= ord(ch) <= 0x1CDE5:
+                digits = "".join(str(i + 1) for i in range(8) if bits >> i & 1)
+                assert unicodedata.name(ch) == f"BLOCK OCTANT-{digits}"
+    for bits in range(256):
+        assert big.pixels(big.OCTANTS[bits]) == (bits, 4)
+    for bits in range(64):
+        ch = big.sextant(bits)
+        if ch not in " ▌▐█":
+            assert big.pixels(ch) == (bits, 3)
+        from rich.cells import cell_len
+        assert cell_len(ch) == cell_len(big.OCTANTS[bits]) == 1
+
+
+@pytest.mark.parametrize("name,value,fine", [("WT_SESSION", "x", True), ("TERM", "xterm-kitty", True), ("TERM", "dumb", False)])
+def test_font_for_the_terminal(monkeypatch, name, value, fine):
+    for var in ("WT_SESSION", "TERM", "TERM_PROGRAM"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv(name, value)
+    assert big.font() is (big.FINE if fine else big.COARSE)
 
 
 def test_miniature_keeps_its_two_halves():

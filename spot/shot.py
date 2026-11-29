@@ -107,12 +107,13 @@ def _shape(d: ImageDraw.ImageDraw, ch: str, x: int, y: int, w: int, h: int, fg: 
             if bits >> i & 1:
                 cx, cy = x + w * (2 * dx + 1) / 4, y + h * (2 * dy + 1) / 8
                 d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=fg)
-    elif (bits := big.sextant_bits(ch)) is not None:
-        for i in range(6):
+    elif (found := big.pixels(ch)) is not None:
+        bits, rows = found
+        for i in range(2 * rows):
             if bits >> i & 1:
                 dx, dy = i % 2, i // 2
-                d.rectangle((x + dx * w // 2, y + dy * h // 3, x + (dx + 1) * w // 2 - 1, y + (dy + 1) * h // 3 - 1),
-                            fill=fg)
+                d.rectangle((x + dx * w // 2, y + dy * h // rows, x + (dx + 1) * w // 2 - 1,
+                             y + (dy + 1) * h // rows - 1), fill=fg)
     else:
         return False
     return True
