@@ -114,6 +114,7 @@ quit. Quitting with `q`, or closing the terminal, pauses the music.
 | `y` | Share: a 1080x1920 image of what is playing, copied to the clipboard and saved in `Pictures/spot` (with the lyrics, in lyrics mode) |
 | `Y` | Same with the whole window |
 | `u` | Update spot and restart it, without stopping the music |
+| `?` `F1` | Help: every key, explained |
 | `q` | Quit |
 
 ### Layout

@@ -28,16 +28,19 @@ KNOBS = {
     "density": (0.2, 1.0, 3.0),
     "punch": (0.0, 1.0, 3.0),          # how hard the hits hit
     "trail": (0.0, 1.0, 3.0),
-    "glow": (0.3, 1.0, 2.5),
+    "glow": (0.3, 1.5, 2.5),
     "color": (0.0, 1.0, 3.0),          # how much the colors wander
     "mirror": (0, 0, 2),               # no | left and right | also up and down
-    "ink": (0, 0, len(INKS) - 1),
+    "ink": (0, INKS.index("blocks"), len(INKS) - 1),
 }
 WHOLE = {"mirror", "ink"}
 
 
-def defaults() -> dict:
-    return {k: v[1] for k, v in KNOBS.items()}
+def defaults(scene: str = "") -> dict:
+    usual = {k: v[1] for k, v in KNOBS.items()}
+    if scene == "page":                # made of text: blocks would leave none
+        usual["ink"] = INKS.index("ascii")
+    return usual
 
 
 def nudge(knobs: dict, name: str, steps: int) -> None:
@@ -47,12 +50,13 @@ def nudge(knobs: dict, name: str, steps: int) -> None:
     knobs[name] = int(value) if name in WHOLE else round(value, 2)
 
 
-def dump(knobs: dict) -> str:
-    return " ".join(f"{k}={v:g}" for k, v in knobs.items() if v != KNOBS[k][1])
+def dump(knobs: dict, scene: str = "") -> str:
+    usual = defaults(scene)
+    return " ".join(f"{k}={v:g}" for k, v in knobs.items() if v != usual[k])
 
 
-def parse(text) -> dict:
-    knobs = defaults()
+def parse(text, scene: str = "") -> dict:
+    knobs = defaults(scene)
     for part in text.split() if isinstance(text, str) else []:
         name, _, value = part.partition("=")
         try:

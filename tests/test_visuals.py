@@ -172,6 +172,7 @@ def test_words_are_there_to_read():
     w = stage.world
     w.lines, w.active, w.sung = ["HELLO"], 0, 1.0
     w.knobs = stage.knobs["words"]
+    w.knobs["ink"] = INKS.index("ascii")
     for _ in range(60):
         stage.draw(30, 100, 1 / 30)
     letters = stage.scene.letters
@@ -190,7 +191,7 @@ def test_colors_come_from_the_cover():
 def test_knobs_are_kept_and_bad_ones_ignored():
     k = visuals.defaults()
     visuals.nudge(k, "speed", 3)
-    visuals.nudge(k, "ink", 1)
+    visuals.nudge(k, "ink", -1)
     visuals.nudge(k, "mirror", 9)
     assert visuals.parse(visuals.dump(k)) == k
     assert visuals.parse("speed=999 nope=1 chaos=x glow=nan =") == {**visuals.defaults(), "speed": KNOBS["speed"][2]}
@@ -216,7 +217,7 @@ async def test_visual_mode(monkeypatch):
         saved = settings.load()
         assert saved["visual"] == stage.scene.name and "speed=1.2" in saved[f"visual_{stage.scene.name}"]
         await pilot.press("z", "backspace")
-        assert stage.knobs[stage.scene.name] == visuals.defaults()
+        assert stage.knobs[stage.scene.name] == visuals.defaults(stage.scene.name)
         await pilot.press("space")
         assert "play_pause" in app.player.calls
         await pilot.press("escape")

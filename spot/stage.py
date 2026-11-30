@@ -39,7 +39,7 @@ class Stage(Widget, can_focus=True):
         self.world = World()
         self.scenes = [cls() for cls in SCENES]
         self.index = 0
-        self.knobs = {s.name: visuals.defaults() for s in self.scenes}
+        self.knobs = {s.name: visuals.defaults(s.name) for s in self.scenes}
         self.panel = False
         self.chosen = 0
         self.message, self.message_until = "", 0.0
@@ -64,11 +64,11 @@ class Stage(Widget, can_focus=True):
         if saved.get("visual") in names:
             self.index = names.index(saved["visual"])
         for name in names:
-            self.knobs[name] = visuals.parse(saved.get(f"visual_{name}"))
+            self.knobs[name] = visuals.parse(saved.get(f"visual_{name}"), name)
 
     def saved(self) -> dict:
         return {"visual": self.scene.name,
-                **{f"visual_{n}": visuals.dump(k) for n, k in self.knobs.items()}}
+                **{f"visual_{n}": visuals.dump(k, n) for n, k in self.knobs.items()}}
 
     # ── Running ────────────────────────────────────────────────
     def play(self) -> None:
@@ -78,7 +78,7 @@ class Stage(Widget, can_focus=True):
             self._last = time.monotonic()
             self._free_at = 0.0
             self._timer = self.set_interval(1 / FPS, self.tick)
-            self.say(f"{self.scene.name}   ←/→ scenes   e knobs   esc leave", 4)
+            self.say(f"{self.scene.name}   ←/→ scenes   e knobs   ? help   esc leave", 4)
 
     def stop(self) -> None:
         if self._timer is not None:
@@ -242,6 +242,6 @@ class Stage(Widget, can_focus=True):
         self.changed()
 
     def action_reset(self) -> None:
-        self.knobs[self.scene.name] = visuals.defaults()
+        self.knobs[self.scene.name] = visuals.defaults(self.scene.name)
         self.say("as it was")
         self.changed()

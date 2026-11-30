@@ -26,6 +26,7 @@ from spot.nowplaying import NowPlaying, fmt_time
 from spot.panes import (Item, Items, Library, Lyrics, Queue, album_item, artist_item,
                         playlist_item, track_item)
 from spot.player import PlayerError
+from spot.help import Help
 from spot.listen import Listener
 from spot.setup import SetupScreen
 from spot.smtc import SmtcPlayer
@@ -113,6 +114,7 @@ class SpotApp(App):
         Binding("escape", "back", show=False),
         Binding("tab,l", "cycle(1)", show=False),
         Binding("shift+tab,h", "cycle(-1)", show=False),
+        Binding("question_mark,f1", "help", "help"),
         Binding("q", "quit_spot", "quit"),
     ]
 
@@ -171,7 +173,7 @@ class SpotApp(App):
 
     def hints(self) -> Text:
         t = Text()
-        for key, label in [("space", "play"), ("n/p", "next/prev"), ("/", "search"), ("1-4", "panes"), ("⇧1-4", "hide"), ("0", "player"),
+        for key, label in [("?", "help"), ("space", "play"), ("n/p", "next/prev"), ("/", "search"), ("1-4", "panes"), ("⇧1-4", "hide"), ("0", "player"),
                            ("v", "lyrics"), ("x", "visuals"), ("t", "colors"), ("m", "covers"), ("y", "share"), ("i", "info"), ("o", "album"), ("a", "queue"), ("f", "like"), ("s/r", "shuffle/repeat"), ("q", "quit")]:
             t.append(key, "bold")
             t.append(f" {label}  ")
@@ -369,6 +371,9 @@ class SpotApp(App):
         self.apply_layout()
         if self.lyrics_mode:
             self.focus_pane("lyrics")
+
+    def action_help(self) -> None:
+        self.push_screen(Help())
 
     # ── Visuals ────────────────────────────────────────────────
     def action_visuals(self) -> None:
