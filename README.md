@@ -108,6 +108,7 @@ quit. Quitting with `q`, or closing the terminal, pauses the music.
 | `c` | Next cover style |
 | `v` | Lyrics mode: the player and big synced lyrics |
 | `b` | Letters of lyrics mode: twice the size or normal |
+| `x` | Visuals: pictures made live from the sound, the cover and the lyrics. `←`/`→` scene (words, cover, currents, page), `e` knobs, `z` shuffle them, `Backspace` reset, `Esc` leave |
 | `t` | Take the colors of the app from the cover, or from the theme |
 | `m` | Miniature covers: albums, artists and playlists / tracks too / off |
 | `y` | Share: a 1080x1920 image of what is playing, copied to the clipboard and saved in `Pictures/spot` (with the lyrics, in lyrics mode) |
@@ -172,6 +173,8 @@ A script that toggles spot from a key binding can use the PID in
 `~/.local/state/spot/spot.pid`: sending `SIGTERM` makes spot quit cleanly.
 
 ## Limitations
+
+- The visuals hear only the Spotify app on Windows and WSL (Windows 10 2004 or later), and everything the speakers play on Linux (needs `parec` or `pw-record`). Nothing is recorded. When the music plays on another device there is no sound to hear.
 
 These come from the Spotify Web API for apps in development mode:
 

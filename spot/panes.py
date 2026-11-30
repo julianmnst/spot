@@ -361,6 +361,16 @@ class Lyrics(VerticalScroll, can_focus=True):
             self._draw()
             self.call_after_refresh(self._follow, False)
 
+    def line_at(self, pos: float) -> tuple[int, float]:
+        """The line being sung, and how much of it (a guess: only its start is known)."""
+        i = bisect.bisect_right(self.synced, pos + 0.15, key=lambda line: line[0]) - 1
+        if i < 0:
+            return -1, 0.0
+        start, line = self.synced[i]
+        end = self.synced[i + 1][0] if i + 1 < len(self.synced) else start + 6
+        length = max(0.5, min((end - start) * 0.92, 1 + 0.11 * len(line)))
+        return i, min(1.0, max(0.0, (pos + 0.15 - start) / length))
+
     def update_position(self, pos: float) -> None:
         if not self.synced or not self.display or not self.size.width:
             return

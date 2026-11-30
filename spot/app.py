@@ -16,7 +16,7 @@ from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.widgets import DataTable, Input, OptionList, Static
 
-from spot import __version__, auth, cover, env, lyrics, minis, palette, player, resolve, settings, share, shot, theme, update
+from spot import __version__, auth, cover, env, lyrics, minis, palette, player, resolve, settings, share, shot, theme, update, visuals
 from spot.api import Api, SpotifyError
 from spot.details import Details, image_url
 from spot.pagehead import PageHeader
@@ -26,7 +26,10 @@ from spot.nowplaying import NowPlaying, fmt_time
 from spot.panes import (Item, Items, Library, Lyrics, Queue, album_item, artist_item,
                         playlist_item, track_item)
 from spot.player import PlayerError
+from spot.listen import Listener
 from spot.setup import SetupScreen
+from spot.smtc import SmtcPlayer
+from spot.stage import Stage
 
 WIDE = 140             # columns: above this, all panes side by side
 LYRICS_SIDE_BY_SIDE = 100   # columns: lyrics mode puts the player beside the lyrics, else above
@@ -60,6 +63,7 @@ class SpotApp(App):
     }
     #panes > *:focus-within, #side > *:focus-within, #panes > *:focus { border: solid $primary; border-title-color: $primary; }
     #panes > #side, #panes > #side:focus-within { border: none; padding: 0; }
+    #panes > #stage, #panes > #stage:focus { border: none; width: 1fr; height: 1fr; }
     #tracks { height: 1fr; }
     #library { width: 28; }
     #side { width: 38; }
@@ -89,6 +93,7 @@ class SpotApp(App):
         Binding("c", "cycle_cover", "cover style"),
         Binding("o", "open_album", "go to album"),
         Binding("v", "lyrics_mode", "lyrics mode"),
+        Binding("x", "visuals", "visuals"),
         Binding("m", "miniatures", "miniatures"),
         Binding("u", "update", "update"),
         Binding("b", "big_lyrics", "big lyrics"),
@@ -133,6 +138,10 @@ class SpotApp(App):
         self.solo: str | None = None          # pane shown alone (when it does not fit)
         self.player_only = False              # 0 toggles: hide every pane but the player
         self.lyrics_mode = False              # v toggles: only the player and big lyrics
+        self.visual_mode = False              # x toggles: only the visuals
+        self._visual_pos = 0.0
+        self._lines_from: list | None = None
+        self.listener = Listener(linux_app=not isinstance(self.player, SmtcPlayer))
         self.view: dict = {}                  # what Items shows
         self.history: list[dict] = []         # previous views, for back
         self.play_context: dict = {}          # {"name", "uris"} of what spot started
@@ -157,12 +166,13 @@ class SpotApp(App):
             with Vertical(id="side"):
                 yield Lyrics(id="lyrics")
                 yield Queue(id="queue")
+            yield Stage(self.listener, id="stage")
         yield KeyHints(self.hints())
 
     def hints(self) -> Text:
         t = Text()
         for key, label in [("space", "play"), ("n/p", "next/prev"), ("/", "search"), ("1-4", "panes"), ("⇧1-4", "hide"), ("0", "player"),
-                           ("v", "lyrics"), ("t", "colors"), ("m", "covers"), ("y", "share"), ("i", "info"), ("o", "album"), ("a", "queue"), ("f", "like"), ("s/r", "shuffle/repeat"), ("q", "quit")]:
+                           ("v", "lyrics"), ("x", "visuals"), ("t", "colors"), ("m", "covers"), ("y", "share"), ("i", "info"), ("o", "album"), ("a", "queue"), ("f", "like"), ("s/r", "shuffle/repeat"), ("q", "quit")]:
             t.append(key, "bold")
             t.append(f" {label}  ")
         return t
@@ -170,6 +180,8 @@ class SpotApp(App):
     def on_mount(self) -> None:
         for pid, (key, title) in PANES.items():
             self.query_one(f"#{pid}").border_title = title if pid == "nowplaying" else f"[{key}] {title}"
+        stage = self.query_one(Stage)
+        stage.refresh_world, stage.on_change = self.fill_world, self.save_visuals
         self.apply_theme()
         self.apply_settings()
         self.apply_layout()
@@ -227,6 +239,7 @@ class SpotApp(App):
                         else "This spot runs from a checkout: update it with git pull", timeout=4)
             return
         self.minis.close()
+        self.listener.stop()
         await self.player.detach()             # the music goes on
         await self.http.aclose()
         await self.api.close()
@@ -257,6 +270,8 @@ class SpotApp(App):
     def visible_panes(self) -> list[str]:
         if self.solo:
             return [self.solo]
+        if self.visual_mode:
+            return ["stage"]
         if self.lyrics_mode:
             return ["nowplaying", "lyrics"]
         if self.player_only:
@@ -296,6 +311,13 @@ class SpotApp(App):
         vis = self.visible_panes()
         for pid in PANES:
             self.query_one(f"#{pid}").display = pid in vis
+        stage = self.query_one(Stage)
+        stage.display = "stage" in vis
+        self.query_one(KeyHints).display = "stage" not in vis
+        if stage.display and not isinstance(self.screen, SetupScreen):
+            stage.play()
+        else:
+            stage.stop()
         side = self.query_one("#side")
         side.display = "lyrics" in vis or "queue" in vis
         side.styles.width = "1fr" if self.solo in ("lyrics", "queue") or self.lyrics_mode \
@@ -341,11 +363,41 @@ class SpotApp(App):
         (self.query_one(Items) if pid == "items" else self.query_one(f"#{pid}")).focus()
 
     def action_lyrics_mode(self) -> None:
-        self.lyrics_mode = not self.lyrics_mode or bool(self.solo)
+        self.lyrics_mode = not self.lyrics_mode or bool(self.solo) or self.visual_mode
+        self.visual_mode = False
         self.solo = None
         self.apply_layout()
         if self.lyrics_mode:
             self.focus_pane("lyrics")
+
+    # ── Visuals ────────────────────────────────────────────────
+    def action_visuals(self) -> None:
+        self.visual_mode = not self.visual_mode or bool(self.solo)
+        self.solo = None
+        self.apply_layout()
+        if self.visual_mode:
+            self.focus_pane("stage")
+
+    def fill_world(self, w: visuals.World) -> None:
+        """Before every frame: what the song is at."""
+        state, words = self.np.state, self.query_one(Lyrics)
+        stage = self.query_one(Stage)
+        stage.set_look(self.np.image, self.np.pal, self.cover_colors)
+        w.playing, w.title = state.playing, clean(state.title)
+        w.seed = visuals.seed_of(state.key)
+        if self._lines_from is not words.synced:
+            self._lines_from = words.synced
+            w.lines = [line for _, line in words.synced]
+        pos = state.position
+        if 0 < self._visual_pos - pos < Lyrics.JITTER:
+            pos = self._visual_pos             # the reported position steps back a little at times
+        self._visual_pos = pos
+        w.active, w.sung = words.line_at(pos) if words.synced else (-1, 0.0)
+
+    def save_visuals(self) -> None:
+        self.settings.update(self.query_one(Stage).saved())
+        settings.save(self.settings)
+        self.settings_mtime = self._settings_mtime()
 
     @work(exclusive=True, group="share")
     async def action_share(self, kind: str) -> None:
@@ -375,6 +427,8 @@ class SpotApp(App):
         if pid == "nowplaying":
             if self.solo:
                 self.solo = None              # back from a pane shown alone
+            elif self.visual_mode:
+                self.visual_mode = False
             elif self.lyrics_mode:
                 self.lyrics_mode = False
             else:
@@ -447,6 +501,7 @@ class SpotApp(App):
             items = self.query_one(Items)
             items.set_items(items.items, keep_cursor=True)
             self.refresh_minis()
+        self.query_one(Stage).load(self.settings)
         words = self.query_one(Lyrics)
         want = self.settings.get("big_lyrics", True) is not False
         if want != words.want_big:
@@ -912,6 +967,8 @@ class SpotApp(App):
         elif self.solo and self.solo != "items":     # a pane shown alone: back to the rest
             self.solo = None
             self.apply_layout()
+        elif self.visual_mode and not self.solo:
+            self.action_visuals()
         elif self.lyrics_mode and not self.solo:
             self.action_lyrics_mode()
         elif self.history:
@@ -1031,6 +1088,7 @@ class SpotApp(App):
 
     async def action_quit_spot(self) -> None:
         self.minis.close()
+        self.listener.stop()
         await self.player.close()
         await self.http.aclose()
         await self.api.close()

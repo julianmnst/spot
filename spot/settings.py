@@ -22,6 +22,8 @@ DEFAULTS = {
     "big_lyrics": True,
     # Panes hidden with Shift+1..4: library | items | lyrics | queue
     "hidden_panes": [],
+    # Visuals (x): the scene, and the knobs of each that were changed
+    "visual": "words",
 }
 
 HEADER = """# spot settings
@@ -33,6 +35,8 @@ HEADER = """# spot settings
 # cover_colors: true | false (the app takes the colors of the cover; press t in spot)
 # big_lyrics: true | false (letters at twice the size in lyrics mode; press b in spot)
 # hidden_panes: panes hidden with Shift+1..4, e.g. ["lyrics", "queue"]
+# visual: words | cover | currents | page (press x in spot; visual_words and so on
+#   are what was changed in each with e)
 """
 
 

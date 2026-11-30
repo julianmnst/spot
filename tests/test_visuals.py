@@ -1,0 +1,247 @@
+import io
+import struct
+import sys
+import time
+
+import numpy as np
+import pytest
+from PIL import Image
+from test_app import make, offline, until  # noqa: F401
+
+from spot import env, listen, settings, theme, visuals
+from spot.listen import RATE, Listener
+from spot.panes import Lyrics
+from spot.sound import Analyzer
+from spot.stage import Stage
+from spot.visuals import INKS, KNOBS, SCENES, World
+
+
+def song(bpm=124, seconds=12, volume=0.3, gap=(99, 99)):
+    t = np.arange(int(seconds * RATE)) / RATE
+    beat, rng = 60 / bpm, np.random.default_rng(1)
+    on = t % beat
+    kick = np.sin(2 * np.pi * 55 * on) * np.exp(-on * 14)
+    hat = np.diff(rng.normal(size=len(t)), prepend=0) * np.exp(-(t % (beat / 2)) * 60) * 0.25
+    pad = sum(np.sin(2 * np.pi * f * t) for f in (220, 277, 330)) * 0.1
+    here = ~((t > gap[0]) & (t < gap[1]))
+    x = (kick + hat) * here + pad * (0.4 + 0.6 * here)
+    return np.stack([x, x * 0.8], 1).astype(np.float32) * volume
+
+
+def play(samples, each=None):
+    a = Analyzer()
+    for i in range(0, len(samples), RATE // 30):
+        s = a.feed(samples[i:i + RATE // 30], 1 / 30)
+        if each:
+            each(i / RATE, s)
+    return s
+
+
+@pytest.mark.parametrize("bpm", [90, 124, 140])
+@pytest.mark.parametrize("volume", [0.3, 0.003])
+def test_beat_is_found_whatever_the_volume(bpm, volume):
+    s = play(song(bpm, volume=volume))
+    assert abs(s.bpm - bpm) < 2
+    assert abs(s.kicks - 12 * bpm / 60) <= 2
+
+
+def test_drop_after_a_quiet_part():
+    seen = []
+    play(song(seconds=24, gap=(12, 18)), lambda t, s: seen.append((t, s.drop, s.calm)))
+    assert max(d for t, d, _ in seen if t < 17.5) < 0.05
+    assert max(d for t, d, _ in seen if 18 < t < 20) > 0.5
+    assert np.mean([c for t, _, c in seen if 15 < t < 18]) > np.mean([c for t, _, c in seen if 8 < t < 12])
+
+
+def test_silence_is_silence():
+    s = play(np.zeros((RATE * 3, 2), np.float32))
+    assert s.quiet and s.kicks == 0 and s.level < 0.01
+    assert all(np.isfinite(v).all() for v in (s.spectrum, s.wave))
+
+
+def test_values_stay_in_range():
+    noise = np.random.default_rng(0).normal(size=(RATE * 6, 2)).astype(np.float32)
+
+    def check(t, s):
+        for name in ("level", "bass", "mid", "high", "kick", "snare", "hat", "bright", "noisy", "width", "energy",
+                     "build", "drop", "calm", "beat"):
+            assert 0 <= getattr(s, name) <= 1.0001, name
+
+    play(noise, check)
+
+
+# ── Listening ──────────────────────────────────────────────────
+def test_listener_reads_blocks_and_drops_the_old(monkeypatch):
+    block = np.full((441, 2), 0.5, "<f4").tobytes()
+    code = ("import sys,struct,time\n"
+            f"b=struct.pack('<ff',.5,.5)*441\n"
+            "for i in range(200): sys.stdout.buffer.write(struct.pack('<I',len(b))+b)\n"
+            "sys.stdout.buffer.flush(); sys.stdin.read()")
+    monkeypatch.setattr(listen, "command", lambda linux=False: ([sys.executable, "-c", code], True))
+    x = Listener()
+    x.start()
+    for _ in range(100):
+        time.sleep(0.05)
+        if len(x._blocks) * 441 >= x.KEEP * 0.9:
+            break
+    got = x.take()
+    assert got.shape[1] == 2 and 0 < len(got) <= x.KEEP + 441 and np.allclose(got, 0.5)
+    assert len(block) == 441 * 8
+    x.stop()
+    assert x.proc is None and not len(x.take())
+
+
+def test_listener_that_cannot_hear_says_so(monkeypatch):
+    monkeypatch.setattr(listen, "command", lambda linux=False: ([sys.executable, "-c", "pass"], True))
+    x = Listener()
+    x.start()
+    for _ in range(100):
+        time.sleep(0.05)
+        if x.problem:
+            break
+    assert "listen" in x.problem
+    monkeypatch.setattr(listen, "command", lambda linux=False: (None, False))
+    y = Listener()
+    y.start()
+    assert y.problem
+
+
+@pytest.mark.skipif(not env.IS_WINDOWS and not env.is_wsl(), reason="needs Windows")
+def test_listen_script_compiles_and_leaves_with_spot():
+    cmd, framed = listen.command()
+    import subprocess
+    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    out, err = p.communicate(b"", timeout=60)
+    assert p.returncode == 0, err
+    assert framed and (not out or struct.unpack("<I", out[:4])[0] % 8 == 0)
+    assert io.BytesIO(err).read().find(b"error CS") < 0
+
+
+# ── Drawing ────────────────────────────────────────────────────
+class Deaf:
+    problem = ""
+
+    def __init__(self, *a, **kw):
+        self.on = False
+        self.samples = song(seconds=4)
+
+    def start(self):
+        self.on = True
+
+    def stop(self):
+        self.on = False
+
+    def take(self):
+        part, self.samples = self.samples[:1470], self.samples[1470:]
+        return part
+
+
+def cover_image():
+    im = Image.new("RGB", (64, 64), (20, 30, 90))
+    im.paste((240, 120, 40), (16, 16, 48, 48))
+    return im
+
+
+@pytest.mark.parametrize("cls", SCENES)
+@pytest.mark.parametrize("style", range(len(INKS)))
+@pytest.mark.parametrize("size", [(2, 4), (23, 90), (48, 183)])
+def test_scenes_draw_every_cell(cls, style, size):
+    rows, cols = size
+    stage = Stage(Deaf())
+    stage.index = [type(s) for s in stage.scenes].index(cls)
+    stage.set_look(cover_image(), theme.load(), True)
+    w = stage.world
+    w.knobs = stage.knobs[stage.scene.name]
+    w.knobs["ink"] = style
+    stage.panel = size == (23, 90)
+    for i, (lines, active) in enumerate([([], -1), (["a line", "", "日本語の歌詞です", "wörds — “ok”"], 0)] * 2):
+        w.lines, w.seed, w.title = lines, i, "Title"
+        for j in range(4):
+            w.active = min(j, len(lines) - 1)
+            w.sound = stage.analyzer.feed(stage.listener.take(), 1 / 30)
+            stage.draw(rows, cols, 1 / 30)
+            assert len(stage._strips) == rows
+            for strip in stage._strips:
+                assert sum(seg.cell_length for seg in strip) == cols
+                assert not any(ord(c) < 32 for seg in strip for c in seg.text)
+
+
+def test_words_are_there_to_read():
+    stage = Stage(Deaf())
+    stage.set_look(None, theme.load(), True)
+    w = stage.world
+    w.lines, w.active, w.sung = ["HELLO"], 0, 1.0
+    w.knobs = stage.knobs["words"]
+    for _ in range(60):
+        stage.draw(30, 100, 1 / 30)
+    letters = stage.scene.letters
+    places = [np.argwhere(letters == ord(c))[:, 1].mean() for c in "HEO"]
+    assert places == sorted(places) and (letters > 0).sum() > 150
+
+
+def test_colors_come_from_the_cover():
+    g = visuals.gradient(cover_image(), theme.load())
+    assert g.shape == (256, 3) and g.min() >= 0 and g.max() <= 1
+    assert any(r > b + 0.2 for r, _, b in g) and any(b > r + 0.1 for r, _, b in g)
+    assert visuals.gradient(None, theme.load()).shape == (256, 3)
+    assert visuals.gradient(Image.new("RGB", (64, 64)), theme.load()).max() > 0.4     # all black
+
+
+def test_knobs_are_kept_and_bad_ones_ignored():
+    k = visuals.defaults()
+    visuals.nudge(k, "speed", 3)
+    visuals.nudge(k, "ink", 1)
+    visuals.nudge(k, "mirror", 9)
+    assert visuals.parse(visuals.dump(k)) == k
+    assert visuals.parse("speed=999 nope=1 chaos=x glow=nan =") == {**visuals.defaults(), "speed": KNOBS["speed"][2]}
+    assert visuals.parse(None) == visuals.parse(7) == visuals.defaults()
+
+
+# ── In the app ─────────────────────────────────────────────────
+async def test_visual_mode(monkeypatch):
+    monkeypatch.setattr("spot.app.Listener", Deaf)
+    app = make()
+    async with app.run_test(size=(120, 40)) as pilot:
+        await until(pilot, lambda: app.current_track == "t1")
+        await pilot.press("x")
+        stage = app.query_one(Stage)
+        await until(pilot, lambda: len(stage._strips) == 40)
+        assert app.visible_panes() == ["stage"] and app.listener.on and stage.size.width == 120
+        assert app.focused is stage
+        first = stage.scene.name
+        await pilot.press("right")
+        assert stage.scene.name != first
+        await pilot.press("e", "right", "right")
+        assert stage.knobs[stage.scene.name]["speed"] == 1.2
+        saved = settings.load()
+        assert saved["visual"] == stage.scene.name and "speed=1.2" in saved[f"visual_{stage.scene.name}"]
+        await pilot.press("z", "backspace")
+        assert stage.knobs[stage.scene.name] == visuals.defaults()
+        await pilot.press("space")
+        assert "play_pause" in app.player.calls
+        await pilot.press("escape")
+        assert app.visible_panes() != ["stage"] and not app.listener.on and not stage.display
+        await pilot.press("x", "v")
+        assert app.lyrics_mode and not app.visual_mode and not app.listener.on
+        await pilot.press("x")
+        assert app.visible_panes() == ["stage"]
+        await pilot.resize_terminal(60, 20)
+        await until(pilot, lambda: len(stage._strips) == 20 and stage._strips[0].cell_length == 60)
+
+
+async def test_visuals_know_the_line(monkeypatch):
+    monkeypatch.setattr("spot.app.Listener", Deaf)
+    app = make()
+    async with app.run_test(size=(120, 40)) as pilot:
+        await until(pilot, lambda: app.current_track == "t1")
+        app.query_one(Lyrics).set_lyrics([(0.0, "first"), (10.0, "second")], "")
+        app.np.state.set_position(11.0)
+        w = World()
+        app.fill_world(w)
+        assert w.line == "second" and 0 < w.sung <= 1
+        app.np.state.set_position(9.6)         # a step back that is not a seek
+        app.fill_world(w)
+        assert w.line == "second"
+        app.np.state.set_position(2.0)
+        app.fill_world(w)
+        assert w.line == "first"

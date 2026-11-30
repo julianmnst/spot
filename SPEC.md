@@ -64,6 +64,13 @@ Set `cover_style` in `~/.config/spot/config.toml`, or press `c` to cycle
 | `braille` | Dithered braille dots (2x4 per cell), theme accent color |
 | `braille-color` | Braille dots colored like the cover |
 
+## Visuals
+
+`listen.py` (PCM; `listen.ps1` on Windows/WSL) -> `sound.py` (numbers from 0 to 1, every band against its
+own recent peak, so the volume does not matter) -> a scene of `visuals.py` (light on a canvas) -> `ink()`
+(characters) -> `stage.py` (the pane, 30 fps, knobs). Live: nothing is recorded or stored. Colors come from
+the cover; the song is the seed, and every section of it changes the currents.
+
 ## Pages
 
 Opening an album, artist or playlist shows its page in the Tracks pane: a header
