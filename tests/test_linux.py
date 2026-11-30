@@ -1,8 +1,12 @@
 import asyncio
+import os
 import shutil
 import subprocess
 import sys
+import time
+import wave
 
+import numpy as np
 import pytest
 
 if not sys.platform.startswith("linux"):
@@ -12,7 +16,7 @@ from dbus_fast import PropertyAccess, Variant
 from dbus_fast.aio import MessageBus
 from dbus_fast.service import ServiceInterface, dbus_property, method
 
-from spot import app_linux, mpris
+from spot import app_linux, listen, mpris
 from spot.player import PlayerError
 
 
@@ -110,3 +114,35 @@ async def test_app_missing(bus, monkeypatch):
     with pytest.raises(PlayerError):
         await p.open()
     await p.close()
+
+
+# ── Sound for the visuals ──────────────────────────────────────
+@pytest.mark.skipif("SPOT_TEST_SOUND" not in os.environ, reason="needs a sound server (CI has one)")
+def test_hears_what_the_speakers_play(tmp_path, monkeypatch):
+    """SPOT_TEST_SOUND: parec | pw-record"""
+    tool, which = os.environ["SPOT_TEST_SOUND"], shutil.which
+    monkeypatch.setattr(listen.shutil, "which", lambda n: which(n) if n == tool else None)
+    tone, rate = tmp_path / "tone.wav", 44100
+    with wave.open(str(tone), "wb") as f:
+        f.setnchannels(2), f.setsampwidth(2), f.setframerate(rate)
+        x = (np.sin(2 * np.pi * 440 * np.arange(rate * 8) / rate) * 12000).astype("<i2")
+        f.writeframes(np.repeat(x, 2).tobytes())
+    player = subprocess.Popen(["paplay", str(tone)])
+    ears = listen.Listener(linux_app=True)
+    ears.start()
+    try:
+        assert listen.command(True)[0][0] == tool
+        heard = np.zeros((0, 2), np.float32)
+        for _ in range(60):
+            time.sleep(0.1)
+            part = ears.take()
+            heard = np.concatenate([heard, part]) if len(part) else heard
+            if abs(heard).max(initial=0) > 0.1 and len(heard) > rate:
+                break
+        assert abs(heard).max(initial=0) > 0.1, (len(heard), ears.problem)
+        loud = heard[np.flatnonzero(abs(heard[:, 0]) > 0.1)[0]:][:8192, 0]
+        spec = abs(np.fft.rfft(loud))
+        assert abs(spec.argmax() * rate / len(loud) - 440) < 12
+    finally:
+        ears.stop()
+        player.kill()

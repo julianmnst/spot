@@ -108,7 +108,7 @@ quit. Quitting with `q`, or closing the terminal, pauses the music.
 | `c` | Next cover style |
 | `v` | Lyrics mode: the player and big synced lyrics |
 | `b` | Letters of lyrics mode: twice the size or normal |
-| `x` | Visuals: pictures made live from the sound, the cover and the lyrics. `←`/`→` scene (words, cover, currents, page), `e` knobs, `z` shuffle them, `Backspace` reset, `Esc` leave |
+| `x` | Visuals: pictures made live from the sound, the cover and the lyrics. `←`/`→` scene (words, cover, currents, page), `e` knobs, `d` fixed or random mode (random: every song, another scene, ink and mirror), `z` shuffle, `Backspace` reset, `Esc` leave |
 | `t` | Take the colors of the app from the cover, or from the theme |
 | `m` | Miniature covers: albums, artists and playlists / tracks too / off |
 | `y` | Share: a 1080x1920 image of what is playing, copied to the clipboard and saved in `Pictures/spot` (with the lyrics, in lyrics mode) |

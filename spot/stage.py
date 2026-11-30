@@ -28,6 +28,7 @@ class Stage(Widget, can_focus=True):
         Binding("down", "choose(1)", show=False),
         Binding("up", "choose(-1)", show=False),
         Binding("e", "knobs", show=False),
+        Binding("d", "mode", show=False),
         Binding("z", "shuffle", show=False),
         Binding("backspace", "reset", show=False),
     ]
@@ -40,6 +41,10 @@ class Stage(Widget, can_focus=True):
         self.scenes = [cls() for cls in SCENES]
         self.index = 0
         self.knobs = {s.name: visuals.defaults(s.name) for s in self.scenes}
+        self.random = False                    # every song, another scene, ink and mirror
+        self.luck: dict = {}                   # ink and mirror, in random mode
+        self.fixed = 0                         # the scene of the fixed mode
+        self.song: int | None = None           # what they were picked for
         self.panel = False
         self.chosen = 0
         self.message, self.message_until = "", 0.0
@@ -51,6 +56,7 @@ class Stage(Widget, can_focus=True):
         self._timer = None
         self._last = 0.0
         self._free_at = 0.0
+        self.told = False                      # that the music cannot be heard
         self._colors_of: tuple = ()
         self.cost = 0.0
 
@@ -62,13 +68,28 @@ class Stage(Widget, can_focus=True):
     def load(self, saved: dict) -> None:
         names = [s.name for s in self.scenes]
         if saved.get("visual") in names:
-            self.index = names.index(saved["visual"])
+            self.fixed = names.index(saved["visual"])
+        was, self.random = self.random, saved.get("visual_random") is True
+        if not self.random:
+            self.index = self.fixed
+        elif not was:
+            self.song = None                   # the next frame picks
         for name in names:
             self.knobs[name] = visuals.parse(saved.get(f"visual_{name}"), name)
 
     def saved(self) -> dict:
-        return {"visual": self.scene.name,
+        return {"visual": self.scenes[self.fixed].name, "visual_random": self.random,
                 **{f"visual_{n}": visuals.dump(k, n) for n, k in self.knobs.items()}}
+
+    def effective(self) -> dict:
+        """The knobs in use."""
+        knobs = self.knobs[self.scene.name]
+        return {**knobs, **self.luck} if self.random else knobs
+
+    def roll(self) -> None:
+        names = [s.name for s in self.scenes]
+        name, self.luck = visuals.roll(names, self.scene.name)
+        self.index = names.index(name)
 
     # ── Running ────────────────────────────────────────────────
     def play(self) -> None:
@@ -76,9 +97,9 @@ class Stage(Widget, can_focus=True):
             self.analyzer = Analyzer()
             self.listener.start()
             self._last = time.monotonic()
-            self._free_at = 0.0
+            self._free_at, self.told = 0.0, False
             self._timer = self.set_interval(1 / FPS, self.tick)
-            self.say(f"{self.scene.name}   ←/→ scenes   e knobs   ? help   esc leave", 4)
+            self.say(f"{self.scene.name}   ←/→ scenes   e knobs   d fixed/random   ? help   esc leave", 4)
 
     def stop(self) -> None:
         if self._timer is not None:
@@ -104,7 +125,13 @@ class Stage(Widget, can_focus=True):
         w = self.world
         self.refresh_world(w)
         w.sound = self.analyzer.feed(self.listener.take(), dt)
-        w.knobs = self.knobs[self.scene.name]
+        if self.random and (self.song is None or w.title and w.seed != self.song):
+            self.song = w.seed if w.title else 0
+            self.roll()
+        if self.listener.problem and not self.told:
+            self.told = True
+            self.say(self.listener.problem, 10)
+        w.knobs = self.effective()
         self.draw(rows, cols, dt)
         took = time.monotonic() - now
         self.cost += (took - self.cost) * 0.1
@@ -188,7 +215,7 @@ class Stage(Widget, can_focus=True):
     def _draw_panel(self, chars, fg, bg) -> None:
         w = self.world
         accent = int(visuals.pack(w.colors[0] * 0.6 + 0.4))
-        lines = [(f" {self.scene.name}", accent)]
+        lines = [(f" {self.scene.name} · {'random' if self.random else 'fixed'} mode (d)", accent)]
         for i, (name, (least, _, most)) in enumerate(KNOBS.items()):
             value = w.knobs[name]
             if name == "ink":
@@ -216,9 +243,13 @@ class Stage(Widget, can_focus=True):
 
     def action_move(self, step: int) -> None:
         if self.panel:
-            visuals.nudge(self.knobs[self.scene.name], list(KNOBS)[self.chosen], step)
+            name = list(KNOBS)[self.chosen]
+            lucky = self.random and name in self.luck        # only until the next song
+            visuals.nudge(self.luck if lucky else self.knobs[self.scene.name], name, step)
         else:
             self.index = (self.index + step) % len(self.scenes)
+            if not self.random:
+                self.fixed = self.index
             self.say(self.scene.name)
         self.changed()
 
@@ -231,7 +262,22 @@ class Stage(Widget, can_focus=True):
     def action_knobs(self) -> None:
         self.panel = not self.panel
 
+    def action_mode(self) -> None:
+        self.random = not self.random
+        if self.random:
+            self.fixed, self.song = self.index, self.world.seed
+            self.roll()
+            self.say("random: every song, another scene, ink and mirror", 4)
+        else:
+            self.index = self.fixed
+            self.say(f"fixed: {self.scene.name}, as you left it, for every song", 4)
+        self.changed()
+
     def action_shuffle(self) -> None:
+        if self.random:
+            self.roll()
+            self.say(self.scene.name)
+            return
         knobs = self.knobs[self.scene.name]
         for name, (least, usual, most) in KNOBS.items():
             if name in ("ink", "mirror"):

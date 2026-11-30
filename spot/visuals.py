@@ -5,6 +5,7 @@ which letter goes in each cell). `ink()` turns that into characters.
 """
 
 import math
+import random
 import zlib
 from dataclasses import dataclass, field
 
@@ -41,6 +42,13 @@ def defaults(scene: str = "") -> dict:
     if scene == "page":                # made of text: blocks would leave none
         usual["ink"] = INKS.index("ascii")
     return usual
+
+
+def roll(names: list[str], now: str) -> tuple[str, dict]:
+    """Random mode: another scene, with its ink and mirror."""
+    scene = random.choice([n for n in names if n != now] or names)
+    ink_ = defaults(scene)["ink"] if scene == "page" else random.randrange(len(INKS))    # page: see defaults
+    return scene, {"mirror": random.choices([0, 2, 1], [55, 30, 15])[0], "ink": ink_}
 
 
 def nudge(knobs: dict, name: str, steps: int) -> None:

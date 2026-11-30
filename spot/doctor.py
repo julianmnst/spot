@@ -6,8 +6,9 @@ import platform
 import sys
 import time
 
-from spot import __version__, auth, env, player, settings
+from spot import __version__, auth, env, listen, player, settings
 from spot.player import PlayerError
+from spot.smtc import SmtcPlayer
 
 
 async def _player_checks(p: player.Player, setting: str) -> list[tuple[bool | None, str, str]]:
@@ -61,6 +62,10 @@ async def collect() -> list[tuple[bool | None, str, str]]:
         checks.append((False, e.problem.summary, e.problem.fix))
     finally:
         await p.detach()          # not close(): that would pause the music
+    if not env.IS_WINDOWS and not (env.is_wsl() and isinstance(p, SmtcPlayer)):
+        ok = listen.command(linux_app=True)[0] is not None
+        checks.append((ok or None, "Sound for the visuals" if ok else "The visuals cannot hear the music",
+                       "" if ok else "Install pulseaudio-utils (libpulse on Arch). The rest of spot works without it."))
     checks += await asyncio.to_thread(_account_checks)
     if env.IS_WINDOWS or os.environ.get("COLORTERM") in ("truecolor", "24bit") or os.environ.get("WT_SESSION"):
         checks.append((True, "Terminal colors", ""))

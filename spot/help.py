@@ -48,7 +48,9 @@ SECTIONS: list[tuple[str, list[tuple[str, str, str]]]] = [
         ("← →", "Scene: words, cover, currents, page", "left right"),
         ("e", "Knobs: open or close them", "e"),
         ("↑ ↓  ← →", "With the knobs open: choose one, and change it", "up down left right"),
-        ("z", "Shuffle the knobs", "z"),
+        ("d", "Fixed mode: one scene, as you set it, for every song. "
+              "Random mode: every song gets another scene, ink and mirror", "d"),
+        ("z", "Fixed mode: shuffle the knobs. Random mode: pick again now", "z"),
         ("Backspace", "Knobs as they were at first", "backspace"),
         ("Esc", "Leave", "escape"),
     ]),

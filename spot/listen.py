@@ -55,7 +55,7 @@ class Listener:
         try:
             cmd, framed = command(self.linux_app)
             if not cmd:
-                self.problem = "Install pulseaudio-utils (parec) so the visuals can hear the music." \
+                self.problem = "The visuals need parec to hear the music: install pulseaudio-utils (libpulse on Arch)." \
                     if not env.IS_WINDOWS else "Windows PowerShell was not found, so the visuals cannot hear the music."
                 return
             kw: dict = {"creationflags": subprocess.CREATE_NO_WINDOW} if env.IS_WINDOWS else {"start_new_session": True}

@@ -6,6 +6,7 @@ import time
 import numpy as np
 import pytest
 from PIL import Image
+from conftest import TRACKS
 from test_app import make, offline, until  # noqa: F401
 
 from spot import env, listen, settings, theme, visuals
@@ -228,6 +229,59 @@ async def test_visual_mode(monkeypatch):
         assert app.visible_panes() == ["stage"]
         await pilot.resize_terminal(60, 20)
         await until(pilot, lambda: len(stage._strips) == 20 and stage._strips[0].cell_length == 60)
+
+
+def test_random_odds():
+    names = [c.name for c in SCENES]
+    rolls = [visuals.roll(names, "words") for _ in range(3000)]
+    count = lambda m: sum(luck["mirror"] == m for _, luck in rolls)
+    assert count(0) > count(2) > count(1) > 0
+    assert {n for n, _ in rolls} == set(names) - {"words"}
+    assert {luck["ink"] for n, luck in rolls if n == "cover"} == set(range(len(INKS)))
+    assert {luck["ink"] for n, luck in rolls if n == "page"} == {INKS.index("ascii")}
+
+
+async def test_random_and_fixed_modes(monkeypatch):
+    monkeypatch.setattr("spot.app.Listener", Deaf)
+    app = make()
+    async with app.run_test(size=(120, 40)) as pilot:
+        await until(pilot, lambda: app.current_track == "t1")
+        await pilot.press("x", "right")
+        stage = app.query_one(Stage)
+        await until(pilot, lambda: stage.world.title == "One")
+        mine, knobs = stage.scene.name, {n: dict(k) for n, k in stage.knobs.items()}
+        await pilot.press("d")
+        first = stage.scene.name
+        assert first != mine and settings.load()["visual_random"] is True
+        await pilot.pause(0.3)
+        app.apply_settings()                   # any other setting changed
+        assert stage.scene.name == first
+        app.player.song = TRACKS[1]            # the next song
+        await app.poll()
+        await until(pilot, lambda: stage.world.title == "Two" and stage.scene.name != first)
+        second = stage.scene.name
+        await pilot.press("z")
+        assert stage.scene.name != second
+        assert stage.knobs == knobs and settings.load()["visual"] == mine      # what the user set is kept
+        await pilot.press("d")
+        assert stage.scene.name == mine and stage.effective() == knobs[mine]
+        app.player.song = TRACKS[2]
+        await app.poll()
+        await until(pilot, lambda: stage.world.title == "Three")
+        assert stage.scene.name == mine
+
+
+async def test_random_mode_is_remembered(monkeypatch):
+    monkeypatch.setattr("spot.app.Listener", Deaf)
+    settings.update(visual="words", visual_random=True)
+    app = make()
+    async with app.run_test(size=(120, 40)) as pilot:
+        await until(pilot, lambda: app.current_track == "t1")
+        await pilot.press("x")
+        stage = app.query_one(Stage)
+        await until(pilot, lambda: stage.luck)
+        await pilot.pause(0.3)
+        assert stage.scene.name != "words"
 
 
 async def test_visuals_know_the_line(monkeypatch):
