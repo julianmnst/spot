@@ -271,6 +271,20 @@ async def test_random_and_fixed_modes(monkeypatch):
         assert stage.scene.name == mine
 
 
+async def test_a_frame_while_closing(monkeypatch):
+    monkeypatch.setattr("spot.app.Listener", Deaf)
+    app = make()
+    async with app.run_test(size=(120, 40)) as pilot:
+        await until(pilot, lambda: app.current_track == "t1")
+        await pilot.press("x")
+        stage = app.query_one(Stage)
+        await until(pilot, lambda: stage._strips)
+        for which in (Lyrics, "#nowplaying"):  # the panes go one by one
+            await app.query_one(which).remove()
+            stage.tick()
+            app.fill_world(World())
+
+
 async def test_random_mode_is_remembered(monkeypatch):
     monkeypatch.setattr("spot.app.Listener", Deaf)
     settings.update(visual="words", visual_random=True)

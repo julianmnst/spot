@@ -385,6 +385,8 @@ class SpotApp(App):
 
     def fill_world(self, w: visuals.World) -> None:
         """Before every frame: what the song is at."""
+        if self.closing():
+            return
         state, words = self.np.state, self.query_one(Lyrics)
         stage = self.query_one(Stage)
         stage.set_look(self.np.image, self.np.pal, self.cover_colors)
