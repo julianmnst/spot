@@ -140,7 +140,10 @@ class Stage(Widget, can_focus=True):
         self._last = now
         w = self.world
         self.refresh_world(w)
-        w.sound = self.analyzer.feed(self.listener.take(), dt)
+        heard = self.listener.take()
+        if self.reel is not None:
+            self.reel.sound.append(heard)
+        w.sound = self.analyzer.feed(heard, dt)
         if self.random and (self.song is None or w.title and w.seed != self.song):
             self.song = w.seed if w.title else 0
             self.roll()

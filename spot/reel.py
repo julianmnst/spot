@@ -2,7 +2,8 @@
 
 The scene is drawn again on a grid the shape of a story while it records, so it
 fills the whole picture instead of a cut of the pane. Cells become pixels later,
-in a thread: recording only keeps characters and colors.
+in a thread: recording only keeps characters and colors, where the song was (the
+card's time and lyrics move on with it) and the sound the visuals hear.
 """
 
 import functools
@@ -14,7 +15,7 @@ from PIL import Image
 from rich.cells import cell_len
 from rich.segment import Segment
 
-from spot import shot, visuals
+from spot import listen, shot, visuals
 
 SECONDS = 15             # what Spotify's stories on Instagram last
 FPS = 30
@@ -72,6 +73,8 @@ class Reel:
         self.scene = type(scene)()
         self.background = background
         self.frames: list[tuple[float, np.ndarray, np.ndarray, np.ndarray]] = []
+        self.positions: list[float] = []      # in the song, at every frame
+        self.sound: list[np.ndarray] = []     # what the listener heard, (n, 2) floats
         for _ in range(WARM):
             cells(self.scene, w, ROWS, COLS, 1 / FPS, background)
         self.start = time.monotonic()
@@ -83,33 +86,53 @@ class Reel:
 
     def add(self, w: visuals.World, dt: float) -> None:
         self.frames.append((time.monotonic() - self.start, *cells(self.scene, w, ROWS, COLS, dt, self.background)))
+        self.positions.append(w.position)
 
     def still(self, at: int = 0) -> Image.Image:
         return Image.fromarray(picture(*self.frames[at][1:]).astype(np.uint8))
 
-    def save(self, path: Path, card: Image.Image) -> None:
-        """An MP4 Instagram takes: H.264, 1080x1920, 30 fps. The card goes over every frame. Blocking."""
+    def save(self, path: Path, cards: list[Image.Image], which: list[int]) -> None:
+        """An MP4 Instagram takes: H.264 1080x1920 at 30 fps, AAC sound. Every frame gets its card
+        on top (`which`: the card of each recorded frame). Blocking."""
         import av
 
-        top = np.asarray(card.convert("RGBA"), np.float32)
-        alpha = top[:, :, 3:] / 255
-        ink = top[:, :, :3] * alpha
-        keep = 1 - alpha
+        @functools.lru_cache(maxsize=2)
+        def layer(i: int) -> tuple[np.ndarray, np.ndarray]:
+            top = np.asarray(cards[i].convert("RGBA"), np.float32)
+            alpha = top[:, :, 3:] / 255
+            return top[:, :, :3] * alpha, 1 - alpha
+
         length = max(1 / FPS, min(SECONDS, self.frames[-1][0] + 1 / FPS))
         times = [f[0] for f in self.frames]
+        sound = np.concatenate(self.sound) if self.sound else np.zeros((0, 2), np.float32)
+        sound = sound[:int(length * listen.RATE)]
         with av.open(str(path), "w") as out:
-            stream = out.add_stream("libx264", rate=FPS)
-            stream.width, stream.height = shot.STORY
-            stream.pix_fmt = "yuv420p"
-            stream.options = {"crf": "20", "preset": "veryfast", "movflags": "+faststart"}
+            video = out.add_stream("libx264", rate=FPS)
+            video.width, video.height = shot.STORY
+            video.pix_fmt = "yuv420p"
+            video.options = {"crf": "20", "preset": "veryfast"}
+            audio = out.add_stream("aac", rate=listen.RATE, layout="stereo") if len(sound) else None
             last, frame = -1, None
             for n in range(round(length * FPS)):
                 i = max(0, int(np.searchsorted(times, n / FPS, side="right")) - 1)
                 if i != last:
                     last = i
+                    ink, keep = layer(which[i])
                     pix = picture(*self.frames[i][1:]) * keep + ink
                     frame = av.VideoFrame.from_ndarray(pix.astype(np.uint8), format="rgb24")
-                for packet in stream.encode(frame):
+                frame.pts = n
+                for packet in video.encode(frame):
                     out.mux(packet)
-            for packet in stream.encode():
+            for packet in video.encode():
                 out.mux(packet)
+            if audio is not None:
+                size = audio.codec_context.frame_size or 1024
+                planar = np.ascontiguousarray(np.clip(sound, -1, 1).T.astype(np.float32))
+                for at in range(0, planar.shape[1], size):
+                    part = np.ascontiguousarray(planar[:, at:at + size])
+                    piece = av.AudioFrame.from_ndarray(part, format="fltp", layout="stereo")
+                    piece.sample_rate, piece.pts = listen.RATE, at
+                    for packet in audio.encode(piece):
+                        out.mux(packet)
+                for packet in audio.encode():
+                    out.mux(packet)

@@ -117,6 +117,7 @@ class World:
     sung: float = 0.0               # how much of it
     title: str = ""
     playing: bool = True
+    position: float = 0.0           # seconds into the song
 
     @property
     def line(self) -> str:

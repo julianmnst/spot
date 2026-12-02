@@ -66,7 +66,7 @@ SECTIONS: list[tuple[str, list[tuple[str, str, str]]]] = [
         ("ink", "What it is drawn with: ascii, letters of the song, dots, blocks", ""),
     ]),
     ("Sharing and spot itself", [
-        ("y", "Image of what is playing for a story: copied and saved in Pictures/spot. With the visuals showing, they go behind it, and a 15 s story video is saved too", "y"),
+        ("y", "Image of what is playing for a story: copied and saved in Pictures/spot. With the visuals showing, they go behind it, and a 15 s story video with the sound is saved too (time and lyrics move on in it)", "y"),
         ("Shift+y", "Image of the whole window", "Y"),
         ("u", "Update spot. The music keeps playing", "u"),
         ("spot doctor", "In the terminal: checks what is wrong and how to fix it", ""),

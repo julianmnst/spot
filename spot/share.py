@@ -77,6 +77,6 @@ def share(img: Image.Image, kind: str) -> tuple[bool, str]:
     return _keep(f"spot-{kind}-{time.strftime('%Y%m%d-%H%M%S')}.png", img.save)
 
 
-def share_video(reel, layer: Image.Image) -> tuple[bool, str]:
+def share_video(reel, cards: list[Image.Image], which: list[int]) -> tuple[bool, str]:
     """The story video: on Windows the file is copied, to paste it like any file. Blocking."""
-    return _keep(f"spot-story-{time.strftime('%Y%m%d-%H%M%S')}.mp4", lambda path: reel.save(path, layer))
+    return _keep(f"spot-story-{time.strftime('%Y%m%d-%H%M%S')}.mp4", lambda path: reel.save(path, cards, which))

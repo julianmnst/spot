@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+import dataclasses
 import json
 import os
 import signal
@@ -415,7 +416,7 @@ class SpotApp(App):
         pos = state.position
         if 0 < self._visual_pos - pos < Lyrics.JITTER:
             pos = self._visual_pos             # the reported position steps back a little at times
-        self._visual_pos = pos
+        self._visual_pos = w.position = pos
         w.active, w.sung = words.line_at(pos) if words.synced else (-1, 0.0)
 
     def save_visuals(self) -> None:
@@ -438,8 +439,7 @@ class SpotApp(App):
             if stage.display and stage._timer is not None:      # the visuals behind it, and a video
                 r = stage.record()
                 under = r.still()
-                stage.on_reel = lambda r: self.save_reel(r, lambda: shot.card(
-                    image, info, words, pal, style, Image.new("RGBA", shot.STORY, (0, 0, 0, 0))))
+                stage.on_reel = lambda r: self.save_reel(r, self.story_cards(r, big, image, pal, style))
                 draw = lambda: shot.card(image, info, words, pal, style, under).convert("RGB")
                 self.notify(f"Recording {reel.SECONDS} s of visuals for the story video…", timeout=4)
             else:
@@ -456,15 +456,36 @@ class SpotApp(App):
                     else "Saved, but not copied" + ("" if env.IS_WINDOWS or env.is_wsl() else " (needs wl-copy or xclip)"),
                     severity="information" if copied else "warning", timeout=6)
 
+    def story_cards(self, r: "reel.Reel", big: bool, image, pal: dict, style: str):
+        """What the card shows at every frame: the time and the lyrics move on with the song.
+        (cards to draw, which one each frame takes); cards are drawn later, in a thread."""
+        np, pane = self.np, self.query_one(Lyrics)
+        state, keys, inputs, which = np.state, {}, [], []
+        try:
+            for pos in r.positions:
+                active = pane.line_at(pos)[0] if big else -1
+                key = (int(pos), active)
+                if key not in keys:
+                    keys[key] = len(inputs)
+                    np.state = dataclasses.replace(state)
+                    np.state.set_position(float(int(pos)))
+                    words = shot.lyric_rows(pane.synced, active, shot.LYRIC_COLS, shot.LYRIC_ROWS, pal) if big else []
+                    inputs.append((np.info_lines(40), words))
+                which.append(keys[key])
+        finally:
+            np.state = state
+        clear = Image.new("RGBA", shot.STORY, (0, 0, 0, 0))
+        return lambda: ([shot.card(image, info, words, pal, style, clear) for info, words in inputs], which)
+
     @work(group="reel")
-    async def save_reel(self, r: "reel.Reel", layer) -> None:
+    async def save_reel(self, r: "reel.Reel", cards) -> None:
         if self.closing():
             return
         if len(r.frames) < reel.FPS:
             self.notify("The story video stopped too soon", severity="warning")
             return
         try:
-            copied, where = await asyncio.to_thread(lambda: share.share_video(r, layer()))
+            copied, where = await asyncio.to_thread(lambda: share.share_video(r, *cards()))
         except Exception as e:
             self.notify(f"Could not make the video: {e}", severity="error")
             return

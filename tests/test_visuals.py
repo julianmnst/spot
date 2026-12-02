@@ -260,16 +260,26 @@ def test_reel_makes_a_story_video(tmp_path, monkeypatch):
     w = World(title="One", lines=["la la la"], active=0)
     w.knobs = visuals.defaults("words")
     r = reel.Reel(SCENES[0](), w, np.zeros(3, np.float32))
+    noise = song(seconds=1)
     while not r.done:
+        r.sound.append(noise[:1470])
+        noise = noise[1470:]
+        w.position += 1 / 30
         r.add(w, 1 / 30)
         time.sleep(0.02)
     assert r.still().size == shot.STORY
-    layer = Image.new("RGBA", shot.STORY, (0, 0, 0, 0))
-    r.save(tmp_path / "s.mp4", layer)
+    cards = [Image.new("RGBA", shot.STORY, (0, 0, 0, 0)), Image.new("RGBA", shot.STORY, (255, 0, 0, 255))]
+    which = [0] * (len(r.frames) - 3) + [1] * 3           # the card changes at the end
+    r.save(tmp_path / "s.mp4", cards, which)
     with av.open(str(tmp_path / "s.mp4")) as f:
-        v = f.streams.video[0]
+        v, a = f.streams.video[0], f.streams.audio[0]
         assert (v.codec_context.name, v.width, v.height) == ("h264", 1080, 1920)
-        assert sum(1 for _ in f.decode(v)) == 15
+        assert (a.codec_context.name, a.rate, a.channels) == ("aac", 44100, 2)
+        frames = [fr.to_ndarray(format="rgb24") for fr in f.decode(v)]
+        assert len(frames) == 15 and frames[-1][960, 540, 0] > 200 and frames[0][960, 540, 0] < 200
+    with av.open(str(tmp_path / "s.mp4")) as f:
+        heard = np.concatenate([fr.to_ndarray() for fr in f.decode(audio=0)], 1)
+        assert heard.shape[1] > 44100 * 0.4 and np.abs(heard).max() > 0.05
 
 
 async def test_story_with_the_visuals(monkeypatch):
@@ -278,7 +288,7 @@ async def test_story_with_the_visuals(monkeypatch):
     monkeypatch.setattr(reel, "SECONDS", 1.5)
     shared, videos = [], []
     monkeypatch.setattr(app_module.share, "share", lambda img, kind: shared.append(img) or (True, "x.png"))
-    monkeypatch.setattr(app_module.share, "share_video", lambda r, layer: videos.append((r, layer)) or (True, "x.mp4"))
+    monkeypatch.setattr(app_module.share, "share_video", lambda r, cards, which: videos.append((r, cards, which)) or (True, "x.mp4"))
     app = make()
     async with app.run_test(size=(120, 40)) as pilot:
         await until(pilot, lambda: app.current_track == "t1")
@@ -289,9 +299,10 @@ async def test_story_with_the_visuals(monkeypatch):
         await until(pilot, lambda: shared)
         assert shared[0].size == (1080, 1920)
         await until(pilot, lambda: videos)
-        r, layer = videos[0]
-        assert stage.reel is None and len(r.frames) >= 30 and layer.mode == "RGBA"
-        assert layer.getpixel((0, 0))[3] == 0 and layer.getpixel((540, 960))[3] > 200
+        r, cards, which = videos[0]
+        assert stage.reel is None and len(r.frames) >= 30 and len(which) == len(r.frames) == len(r.positions)
+        assert r.sound and all(c.mode == "RGBA" for c in cards) and len(cards) == len(set(which))
+        assert cards[0].getpixel((0, 0))[3] == 0 and cards[0].getpixel((540, 960))[3] > 200
 
 
 def test_random_odds():
