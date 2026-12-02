@@ -113,6 +113,7 @@ quit. Quitting with `q`, or closing the terminal, pauses the music.
 | `m` | Miniature covers: albums, artists and playlists / tracks too / off |
 | `y` | Share, from a short menu: an image or a video of the player (1080x1920, for stories), with or without the lyrics, or of the whole window. Videos have the sound and last 20 s, 15 s, or until `y` is pressed again (at most 60 s); the time and lyrics move on in them. The visuals go behind the player in videos, and in images while they are showing. Saved in `Pictures/spot` and copied (videos as a file, on Windows) |
 | `Y` | An image of the whole window, without the menu |
+| `w` | What's new: what changed in every version |
 | `u` | Update spot and restart it, without stopping the music |
 | `?` `F1` | Help: every key, explained |
 | `q` | Quit |

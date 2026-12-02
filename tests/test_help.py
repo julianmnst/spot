@@ -46,3 +46,25 @@ async def test_help_over_the_visuals(monkeypatch):
         await pilot.press("escape")
         await until(pilot, lambda: not isinstance(app.screen, Help))
         assert app.visual_mode and app.listener.on
+
+
+def test_the_changelog_knows_this_version():
+    from spot import __version__, changelog
+    assert changelog.CHANGES[0][0] == __version__
+    assert [v for v, _, _ in changelog.CHANGES] == sorted({v for v, _, _ in changelog.CHANGES},
+                                                           key=lambda v: tuple(map(int, v.split("."))), reverse=True)
+
+
+async def test_whats_new(monkeypatch):
+    from spot import __version__, settings
+    from spot.help import News
+    settings.update(seen_version="0.1.0")
+    app = make()
+    async with app.run_test(size=(120, 40)) as pilot:
+        await until(pilot, lambda: app.current_track == "t1")
+        assert any(f"spot {__version__}" in str(n.title) for n in app._notifications)
+        assert settings.load()["seen_version"] == __version__
+        await pilot.press("w")
+        await until(pilot, lambda: isinstance(app.screen, News))
+        await pilot.press("w")
+        await until(pilot, lambda: not isinstance(app.screen, News))

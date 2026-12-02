@@ -25,6 +25,8 @@ DEFAULTS = {
     # Visuals (x): the scene, and the knobs of each that were changed
     "visual": "words",
     "visual_random": False,
+    # The version whose news were shown (w shows them again)
+    "seen_version": "",
 }
 
 HEADER = """# spot settings

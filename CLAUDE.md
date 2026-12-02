@@ -46,5 +46,6 @@ the design decisions. This repo is PUBLIC.
 `install.sh` / `install.ps1` install with uv. `SPOT_SOURCE=file:///path` installs a checkout.
 
 Raise `__version__` with every push to master: installed copies compare it to offer the update.
+Add what changed, in the user's words, to `spot/changelog.py` (shown with `w`; a test checks it).
 
 Commit messages in English, no Co-Authored-By trailers.

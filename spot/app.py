@@ -18,7 +18,7 @@ from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.widgets import DataTable, Input, OptionList, Static
 
-from spot import __version__, auth, cover, env, lyrics, minis, palette, player, reel, resolve, settings, share, sharing, shot, taskbar, theme, update, visuals
+from spot import __version__, auth, changelog, cover, env, lyrics, minis, palette, player, reel, resolve, settings, share, sharing, shot, taskbar, theme, update, visuals
 from spot.api import Api, SpotifyError
 from spot.details import Details, image_url
 from spot.pagehead import PageHeader
@@ -28,7 +28,7 @@ from spot.nowplaying import NowPlaying, fmt_time
 from spot.panes import (Item, Items, Library, Lyrics, Queue, album_item, artist_item,
                         playlist_item, track_item)
 from spot.player import PlayerError
-from spot.help import Help
+from spot.help import Help, News
 from spot.sharing import Choose
 from spot.listen import Listener
 from spot.setup import SetupScreen
@@ -97,6 +97,7 @@ class SpotApp(App):
         Binding("x", "visuals", "visuals"),
         Binding("m", "miniatures", "miniatures"),
         Binding("u", "update", "update"),
+        Binding("w", "news", "what's new", show=False),
         Binding("b", "big_lyrics", "big lyrics"),
         Binding("t", "cover_colors", "colors from the cover"),
         Binding("y", "share", "share"),
@@ -228,6 +229,7 @@ class SpotApp(App):
         self.startup()
         self.load_library()
         self.look_for_update()
+        self.tell_news()
 
     @work(group="update")
     async def look_for_update(self) -> None:
@@ -395,6 +397,22 @@ class SpotApp(App):
 
     def action_help(self) -> None:
         self.push_screen(Help())
+
+    def action_news(self) -> None:
+        self.push_screen(News())
+
+    def tell_news(self) -> None:
+        """Once after an update: what it brought."""
+        seen = self.settings.get("seen_version")
+        if seen == __version__:
+            return
+        self.settings["seen_version"] = __version__
+        settings.save(self.settings)
+        self.settings_mtime = self._settings_mtime()
+        if seen or auth.client_id():           # not on the first start
+            news = changelog.CHANGES[0][2]
+            self.notify("\n".join(f"· {c}" for c in news[:3]) + "\n\nw shows all that changed",
+                        title=f"spot {__version__}: what's new", timeout=12)
 
     # ── Visuals ────────────────────────────────────────────────
     def action_visuals(self) -> None:
