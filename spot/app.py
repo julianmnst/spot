@@ -9,6 +9,7 @@ import sys
 import threading
 
 import httpx
+from PIL import Image
 from rich.text import Text
 from textual import on, work
 from textual.app import App, ComposeResult
@@ -16,7 +17,7 @@ from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.widgets import DataTable, Input, OptionList, Static
 
-from spot import __version__, auth, cover, env, lyrics, minis, palette, player, resolve, settings, share, shot, theme, update, visuals
+from spot import __version__, auth, cover, env, lyrics, minis, palette, player, reel, resolve, settings, share, shot, theme, update, visuals
 from spot.api import Api, SpotifyError
 from spot.details import Details, image_url
 from spot.pagehead import PageHeader
@@ -47,6 +48,7 @@ PANES = {
     "lyrics": ("3", "Lyrics"),
     "queue": ("4", "Queue"),
     "nowplaying": ("0", "spot"),
+    "stage": ("x", "Visuals"),
 }
 
 
@@ -57,17 +59,13 @@ class KeyHints(Static):
 class SpotApp(App):
     CSS = """
     Screen { background: $background; }
-    #panes { height: 1fr; }
-    #panes > *, #side > * {
+    #panes { height: 1fr; layout: grid; grid-gutter: 0; }
+    #panes > * {
         border: solid $inactive; border-title-color: $muted; border-title-style: bold;
-        background: $background; height: 1fr;
+        background: $background; width: 1fr; height: 1fr;
     }
-    #panes > *:focus-within, #side > *:focus-within, #panes > *:focus { border: solid $primary; border-title-color: $primary; }
-    #panes > #side, #panes > #side:focus-within { border: none; padding: 0; }
-    #panes > #stage, #panes > #stage:focus { border: none; width: 1fr; height: 1fr; }
+    #panes > *:focus-within, #panes > *:focus { border: solid $primary; border-title-color: $primary; }
     #tracks { height: 1fr; }
-    #library { width: 28; }
-    #side { width: 38; }
     #search { dock: top; display: none; border: solid $primary; background: $background; height: 3; }
     #search.visible { display: block; }
     DataTable { scrollbar-size-vertical: 1; scrollbar-size-horizontal: 0; overflow-x: hidden; }
@@ -165,9 +163,8 @@ class SpotApp(App):
             with Vertical(id="items"):
                 yield PageHeader(id="page")
                 yield Items(id="tracks")
-            with Vertical(id="side"):
-                yield Lyrics(id="lyrics")
-                yield Queue(id="queue")
+            yield Lyrics(id="lyrics")
+            yield Queue(id="queue")
             yield Stage(self.listener, id="stage")
         yield KeyHints(self.hints())
 
@@ -272,13 +269,15 @@ class SpotApp(App):
     def visible_panes(self) -> list[str]:
         if self.solo:
             return [self.solo]
+        w, h = getattr(self, "_dims", (self.size.width, self.size.height))
         if self.visual_mode:
-            return ["stage"]
+            if w > WIDE:
+                return [p for p in ("items", "queue", "nowplaying", "stage", "lyrics") if p not in self.hidden_panes()]
+            return ["nowplaying", "stage"] if w >= LYRICS_SIDE_BY_SIDE else ["stage"]
         if self.lyrics_mode:
             return ["nowplaying", "lyrics"]
         if self.player_only:
             return ["nowplaying"]
-        w, h = getattr(self, "_dims", (self.size.width, self.size.height))
         if w > WIDE:
             panes = ["library", "nowplaying", "items", "lyrics", "queue"]
         elif h >= STACK_MIN_HEIGHT:        # tall enough: tracks go below the player
@@ -314,45 +313,63 @@ class SpotApp(App):
         for pid in PANES:
             self.query_one(f"#{pid}").display = pid in vis
         stage = self.query_one(Stage)
-        stage.display = "stage" in vis
-        self.query_one(KeyHints).display = "stage" not in vis
+        self.query_one(KeyHints).display = not (self.visual_mode and vis == ["stage"])
         if stage.display and not isinstance(self.screen, SetupScreen):
             stage.play()
         else:
             stage.stop()
-        side = self.query_one("#side")
-        side.display = "lyrics" in vis or "queue" in vis
-        side.styles.width = "1fr" if self.solo in ("lyrics", "queue") or self.lyrics_mode \
-            else max(34, min(52, int(w * 0.20)))       # lyrics + queue: ~20% of the window
-        side.styles.height = "1fr"
-        self.query_one(Lyrics).set_centered(self.lyrics_mode and not self.solo)
-        # library: ~22% of the window, between 30 and 48 columns
-        self.query_one("#library").styles.width = "1fr" if self.solo == "library" else max(30, min(48, int(w * 0.22)))
-        np, items = self.query_one("#nowplaying"), self.query_one("#items")
+        self.query_one(Lyrics).set_centered((self.lyrics_mode or self.visual_mode) and not self.solo)
+        np = self.np
         np.set_class(h < 30, "tight")
         header = self.query_one(PageHeader)
         if header.show_cover != ("nowplaying" not in vis):
             header.show_cover = "nowplaying" not in vis
             header.refresh(layout=True)
-        panes = self.query_one("#panes")
-        if self.lyrics_mode and not self.solo and w < LYRICS_SIDE_BY_SIDE:     # player as a header
-            panes.styles.layout = "vertical"
-            np.styles.width = "1fr"
-            np.styles.height = max(6, min(h * 2 // 5, 18))
-        elif self.stacked():
-            panes.styles.layout = "vertical"
-            np.styles.width = items.styles.width = "1fr"
-            # height where the cover stops growing (it is limited by the width beside the info)
-            cover_rows = max(6, (w - 2 - 2 - NowPlaying.SIDE_INFO_MIN - 3) // 2)
-            np.styles.height = min(h // 2, cover_rows + 2 + (0 if h < 30 else 2))
-            items.styles.height = "1fr"
-        else:
-            panes.styles.layout = "horizontal"
-            np.styles.height = items.styles.height = "1fr"
-            np.styles.width = "1fr"
-            items.styles.width = "1.3fr" if len(vis) > 1 else "1fr"
+        self.arrange(*self.arrangement(vis, w, h))
         if self.focused is None or not self._is_visible(self.focused, vis):
             self.focus_pane("items" if "items" in vis and not self.solo else vis[0])
+
+    def arrangement(self, vis: list[str], w: int, h: int) -> tuple[bool, list[list[str]], list[str]]:
+        """(side by side, columns or rows of panes, their sizes). A column holds one pane or two, one above the other."""
+        side = str(max(34, min(52, int(w * 0.20))))       # lyrics + queue: ~20% of the window
+        library = str(max(30, min(48, int(w * 0.22))))    # ~22% of the window
+        if len(vis) == 1:
+            return True, [vis], ["1fr"]
+        if self.lyrics_mode and not self.solo and w < LYRICS_SIDE_BY_SIDE:     # player as a header
+            return False, [["nowplaying"], ["lyrics"]], [str(max(6, min(h * 2 // 5, 18))), "1fr"]
+        if self.stacked():
+            # height where the cover stops growing (it is limited by the width beside the info)
+            cover_rows = max(6, (w - 2 - 2 - NowPlaying.SIDE_INFO_MIN - 3) // 2)
+            return False, [["nowplaying"], ["items"]], [str(min(h // 2, cover_rows + 2 + (0 if h < 30 else 2))), "1fr"]
+        if self.visual_mode or self.lyrics_mode:
+            left = [p for p in ("items", "queue") if p in vis]
+            columns = ([left] if left else []) + [[p] for p in ("nowplaying", "stage", "lyrics") if p in vis]
+            sizes = {"nowplaying": "1fr", "stage": "1.4fr" if left else "2fr", "lyrics": library if self.visual_mode else "1fr"}
+            return True, columns, ([side] if left else []) + [sizes[c[0]] for c in columns[bool(left):]]
+        right = [p for p in ("lyrics", "queue") if p in vis]
+        columns = [[p] for p in ("library", "nowplaying", "items") if p in vis] + ([right] if right else [])
+        sizes = {"library": library, "nowplaying": "1fr", "items": "1.3fr", "lyrics": side, "queue": side}
+        return True, columns, [sizes[c[0]] for c in columns]
+
+    def arrange(self, across: bool, groups: list[list[str]], sizes: list[str]) -> None:
+        """Lay the panes out on a grid, in this order."""
+        panes = self.query_one("#panes")
+        two = any(len(g) == 2 for g in groups)
+        if across:
+            panes.styles.grid_size_columns, panes.styles.grid_size_rows = len(groups), 2 if two else 1
+            panes.styles.grid_columns, panes.styles.grid_rows = " ".join(sizes), "1fr"
+        else:
+            panes.styles.grid_size_columns, panes.styles.grid_size_rows = 1, len(groups)
+            panes.styles.grid_columns, panes.styles.grid_rows = "1fr", " ".join(sizes)
+        for g in groups:
+            self.query_one(f"#{g[0]}").styles.row_span = 2 if across and two and len(g) == 1 else 1
+            if len(g) == 2:
+                self.query_one(f"#{g[1]}").styles.row_span = 1
+        order = [g[0] for g in groups] + [g[1] for g in groups if len(g) == 2]
+        widgets = [self.query_one(f"#{p}") for p in order]
+        for before, widget in zip(widgets, widgets[1:]):
+            if panes.children.index(widget) != panes.children.index(before) + 1:
+                panes.move_child(widget, after=before)
 
     def _is_visible(self, widget, vis: list[str] | None = None) -> bool:
         for pid in vis or self.visible_panes():
@@ -414,10 +431,19 @@ class SpotApp(App):
             return
         pal, image, style = dict(np.pal), np.image, np.cover_style
         if kind == "story":
-            pane = self.query_one(Lyrics)
-            words = shot.lyric_rows(pane.synced, pane.active, shot.LYRIC_COLS, shot.LYRIC_ROWS, pal) if self.lyrics_mode and pane.synced else []
+            pane, stage = self.query_one(Lyrics), self.query_one(Stage)
+            big = (self.lyrics_mode or self.visual_mode) and pane.synced
+            words = shot.lyric_rows(pane.synced, pane.active, shot.LYRIC_COLS, shot.LYRIC_ROWS, pal) if big else []
             info = np.info_lines(40)
-            draw = lambda: shot.card(image, info, words, pal, style)
+            if stage.display and stage._timer is not None:      # the visuals behind it, and a video
+                r = stage.record()
+                under = r.still()
+                stage.on_reel = lambda r: self.save_reel(r, lambda: shot.card(
+                    image, info, words, pal, style, Image.new("RGBA", shot.STORY, (0, 0, 0, 0))))
+                draw = lambda: shot.card(image, info, words, pal, style, under).convert("RGB")
+                self.notify(f"Recording {reel.SECONDS} s of visuals for the story video…", timeout=4)
+            else:
+                draw = lambda: shot.card(image, info, words, pal, style)
         else:
             rows, cols = [list(strip) for strip in self.screen._compositor.render_strips()], self.size.width
             draw = lambda: shot.window(rows, cols, pal)
@@ -429,6 +455,20 @@ class SpotApp(App):
         self.notify(f"Saved in {where}", title="Copied, paste it anywhere" if copied
                     else "Saved, but not copied" + ("" if env.IS_WINDOWS or env.is_wsl() else " (needs wl-copy or xclip)"),
                     severity="information" if copied else "warning", timeout=6)
+
+    @work(group="reel")
+    async def save_reel(self, r: "reel.Reel", layer) -> None:
+        if self.closing():
+            return
+        if len(r.frames) < reel.FPS:
+            self.notify("The story video stopped too soon", severity="warning")
+            return
+        try:
+            copied, where = await asyncio.to_thread(lambda: share.share_video(r, layer()))
+        except Exception as e:
+            self.notify(f"Could not make the video: {e}", severity="error")
+            return
+        self.notify(f"Saved in {where}", title="Story video ready" + (", copied" if copied else ""), timeout=8)
 
     def action_pane(self, pid: str) -> None:
         if pid == "nowplaying":
@@ -974,7 +1014,7 @@ class SpotApp(App):
         elif self.solo and self.solo != "items":     # a pane shown alone: back to the rest
             self.solo = None
             self.apply_layout()
-        elif self.visual_mode and not self.solo:
+        elif self.visual_mode and not self.solo and (self.focused is self.query_one(Stage) or not self.history):
             self.action_visuals()
         elif self.lyrics_mode and not self.solo:
             self.action_lyrics_mode()

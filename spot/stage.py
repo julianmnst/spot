@@ -13,7 +13,7 @@ from textual.binding import Binding
 from textual.strip import Strip
 from textual.widget import Widget
 
-from spot import visuals
+from spot import reel, visuals
 from spot.sound import Analyzer
 from spot.visuals import INKS, KNOBS, SCENES, World
 
@@ -59,6 +59,8 @@ class Stage(Widget, can_focus=True):
         self.told = False                      # that the music cannot be heard
         self._colors_of: tuple = ()
         self.cost = 0.0
+        self.reel: reel.Reel | None = None     # a story being recorded
+        self.on_reel = lambda r: None          # it is over
 
     @property
     def scene(self) -> visuals.Scene:
@@ -101,7 +103,21 @@ class Stage(Widget, can_focus=True):
             self._timer = self.set_interval(1 / FPS, self.tick)
             self.say(f"{self.scene.name}   ←/→ scenes   e knobs   d fixed/random   ? help   esc leave", 4)
 
+    def record(self) -> reel.Reel:
+        """Start recording a story; its first frame is there already."""
+        self.end_reel()
+        w = self.world
+        w.knobs = self.effective()
+        self.reel = reel.Reel(self.scene, w, self.background)
+        return self.reel
+
+    def end_reel(self) -> None:
+        r, self.reel = self.reel, None
+        if r is not None:
+            self.on_reel(r)
+
     def stop(self) -> None:
+        self.end_reel()
         if self._timer is not None:
             self._timer.stop()
             self._timer = None
@@ -133,25 +149,25 @@ class Stage(Widget, can_focus=True):
             self.say(self.listener.problem, 10)
         w.knobs = self.effective()
         self.draw(rows, cols, dt)
+        if self.reel is not None:
+            self.reel.add(w, dt)
+            if self.reel.done:
+                self.end_reel()
         took = time.monotonic() - now
         self.cost += (took - self.cost) * 0.1
         self._free_at = now + took / BUSY
         self.refresh()
 
     def draw(self, rows: int, cols: int, dt: float) -> None:
-        w = self.world
-        style = INKS[w.knobs["ink"]]
-        down, across = visuals.PIXELS[style]
-        img = self.scene.frame(w, rows, cols, down, across, dt)
-        plain = style in ("ascii", "letters")
-        chars, fg, bg = visuals.ink(img, style, self.background, self.scene.letters if plain else None,
-                                    " ".join(w.lines[max(0, w.active):w.active + 4]) or w.title,
-                                    self.scene.shade)
+        chars, fg, bg = reel.cells(self.scene, self.world, rows, cols, dt, self.background)
         chars = chars.copy()
         if self.scene.caption:
             self._write(chars, fg, bg, rows // 2, None, self.scene.caption, 0xFFFFFF)
         if self.panel:
             self._draw_panel(chars, fg, bg)
+        elif self.reel is not None and time.monotonic() >= self.message_until:
+            left = reel.SECONDS - (time.monotonic() - self.reel.start)
+            self._write(chars, fg, bg, rows - 1, 1, f" ● recording the story video · {left:.0f} s ", 0xFF6666)
         elif time.monotonic() < self.message_until:
             self._write(chars, fg, bg, rows - 1, 1, self.message, 0xFFFFFF)
         self._strips = self._to_strips(chars, fg, bg)

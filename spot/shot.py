@@ -201,11 +201,17 @@ def lyric_rows(synced: list[tuple[float, str]], active: int, width: int, height:
     return rows[top:top + height]
 
 
-def card(image: Image.Image | None, info: list[Text], lyrics: list[Text], pal: dict, style: str) -> Image.Image:
-    """A 1080x1920 story: spot's player, inside the part Instagram leaves free."""
+def card(image: Image.Image | None, info: list[Text], lyrics: list[Text], pal: dict, style: str,
+         under: Image.Image | None = None) -> Image.Image:
+    """A 1080x1920 story: spot's player, inside the part Instagram leaves free.
+
+    `under` goes behind it instead of the blurred cover (the visuals); then the
+    player lets a little of it through. Transparent, it makes a layer to put on top."""
     w, h = CELL
     bg = rgb(pal["bg"])
-    if image is not None:                    # the cover, blurred, behind the player
+    if under is not None:
+        img = under.convert("RGBA")
+    elif image is not None:                    # the cover, blurred, behind the player
         back = ImageOps.fit(image, (STORY[0] // 8, STORY[1] // 8)).filter(ImageFilter.GaussianBlur(10))
         img = ImageEnhance.Brightness(back.resize(STORY, Image.BICUBIC)).enhance(0.55)
     else:
@@ -226,7 +232,13 @@ def card(image: Image.Image | None, info: list[Text], lyrics: list[Text], pal: d
 
     total = len(body) + 2
     x0, y0 = (STORY[0] - cols * w) // 2, (STORY[1] - total * h) // 2
-    ImageDraw.Draw(img).rectangle((x0 - w, y0 - h // 2, x0 + cols * w + w - 1, y0 + total * h + h // 2 - 1), fill=bg)
+    box = (x0 - w, y0 - h // 2, x0 + cols * w + w - 1, y0 + total * h + h // 2 - 1)
+    if under is None:
+        ImageDraw.Draw(img).rectangle(box, fill=bg)
+    else:
+        veil = Image.new("RGBA", img.size, (0, 0, 0, 0))
+        ImageDraw.Draw(veil).rectangle(box, fill=(*bg, 215))
+        img = Image.alpha_composite(img, veil)
     edge, name = Style(color="#" + pal["a1"]), Style(color="#" + pal["a1"], bold=True)
     frame = [[Segment("┌─", edge), Segment(" spot ", name), Segment("─" * (cols - 9) + "┐", edge)]]
     frame += [[Segment("│", edge), Segment(" " * (cols - 2)), Segment("│", edge)] for _ in body]

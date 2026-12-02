@@ -39,7 +39,7 @@ SECTIONS: list[tuple[str, list[tuple[str, str, str]]]] = [
         ("0", "Only the player", "0"),
         ("v", "Lyrics mode: the player and big lyrics that follow the song", "v"),
         ("b", "Lyrics mode: big or normal letters", "b"),
-        ("x", "Visuals: live pictures that move with the music", "x"),
+        ("x", "Visuals: a pane of live pictures that move with the music (x again or Esc hides it)", "x"),
         ("c", "How covers are drawn: blocks, pixels, ascii, dots", "c"),
         ("t", "Colors from the cover, or the usual ones", "t"),
         ("m", "Small covers in lists: some, all or none", "m"),
@@ -66,7 +66,7 @@ SECTIONS: list[tuple[str, list[tuple[str, str, str]]]] = [
         ("ink", "What it is drawn with: ascii, letters of the song, dots, blocks", ""),
     ]),
     ("Sharing and spot itself", [
-        ("y", "Image of what is playing for a story: copied and saved in Pictures/spot", "y"),
+        ("y", "Image of what is playing for a story: copied and saved in Pictures/spot. With the visuals showing, they go behind it, and a 15 s story video is saved too", "y"),
         ("Shift+y", "Image of the whole window", "Y"),
         ("u", "Update spot. The music keeps playing", "u"),
         ("spot doctor", "In the terminal: checks what is wrong and how to fix it", ""),

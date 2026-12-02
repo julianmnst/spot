@@ -188,7 +188,7 @@ async def test_hide_panes():
     async with app.run_test(size=(183, 48)) as pilot:
         await until(pilot, lambda: app.current_track == "t1")
         await pilot.press("exclamation_mark", "dollar_sign", "section_sign")
-        assert app.visible_panes() == ["nowplaying", "items"] and not app.query_one("#side").display
+        assert app.visible_panes() == ["nowplaying", "items"] and not app.query_one("#queue").display
         assert settings.load()["hidden_panes"] == ["library", "lyrics", "queue"]
         await pilot.press("1")                                   # still there with its key
         assert app.visible_panes() == ["library"]

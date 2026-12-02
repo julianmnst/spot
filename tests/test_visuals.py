@@ -207,8 +207,8 @@ async def test_visual_mode(monkeypatch):
         await until(pilot, lambda: app.current_track == "t1")
         await pilot.press("x")
         stage = app.query_one(Stage)
-        await until(pilot, lambda: len(stage._strips) == 40)
-        assert app.visible_panes() == ["stage"] and app.listener.on and stage.size.width == 120
+        await until(pilot, lambda: stage._strips and len(stage._strips) == stage.size.height == 37)
+        assert app.visible_panes() == ["nowplaying", "stage"] and app.listener.on and stage.size.width == 78
         assert app.focused is stage
         first = stage.scene.name
         await pilot.press("right")
@@ -222,13 +222,76 @@ async def test_visual_mode(monkeypatch):
         await pilot.press("space")
         assert "play_pause" in app.player.calls
         await pilot.press("escape")
-        assert app.visible_panes() != ["stage"] and not app.listener.on and not stage.display
+        assert "stage" not in app.visible_panes() and not app.listener.on and not stage.display
         await pilot.press("x", "v")
         assert app.lyrics_mode and not app.visual_mode and not app.listener.on
         await pilot.press("x")
-        assert app.visible_panes() == ["stage"]
+        assert app.visible_panes() == ["nowplaying", "stage"]
         await pilot.resize_terminal(60, 20)
-        await until(pilot, lambda: len(stage._strips) == 20 and stage._strips[0].cell_length == 60)
+        await until(pilot, lambda: len(stage._strips) == 18 and stage._strips[0].cell_length == 58)
+        assert app.visible_panes() == ["stage"]
+
+
+async def test_visuals_panel_on_a_wide_window(monkeypatch):
+    monkeypatch.setattr("spot.app.Listener", Deaf)
+    app = make()
+    async with app.run_test(size=(183, 48)) as pilot:
+        await until(pilot, lambda: app.current_track == "t1")
+        await pilot.press("x")
+        await pilot.pause()
+        assert app.visible_panes() == ["items", "queue", "nowplaying", "stage", "lyrics"]
+        r = {p: app.query_one(f"#{p}").region for p in app.visible_panes()}
+        assert r["items"].x == r["queue"].x == 0 and r["items"].bottom <= r["queue"].y
+        assert r["items"].right <= r["nowplaying"].x < r["stage"].x < r["lyrics"].x
+        assert r["lyrics"].right == 183 and r["lyrics"].height == r["stage"].height == 47
+        await pilot.press("o")                 # an album in the tracks: esc goes back there first
+        await until(pilot, lambda: app.history)
+        app.query_one("#tracks").focus()
+        await pilot.press("escape")
+        assert app.visual_mode and not app.history
+        await pilot.press("escape")
+        assert not app.visual_mode and app.visible_panes() == ["library", "nowplaying", "items", "lyrics", "queue"]
+
+
+def test_reel_makes_a_story_video(tmp_path, monkeypatch):
+    import av
+    from spot import reel, shot
+    monkeypatch.setattr(reel, "SECONDS", 0.5)
+    w = World(title="One", lines=["la la la"], active=0)
+    w.knobs = visuals.defaults("words")
+    r = reel.Reel(SCENES[0](), w, np.zeros(3, np.float32))
+    while not r.done:
+        r.add(w, 1 / 30)
+        time.sleep(0.02)
+    assert r.still().size == shot.STORY
+    layer = Image.new("RGBA", shot.STORY, (0, 0, 0, 0))
+    r.save(tmp_path / "s.mp4", layer)
+    with av.open(str(tmp_path / "s.mp4")) as f:
+        v = f.streams.video[0]
+        assert (v.codec_context.name, v.width, v.height) == ("h264", 1080, 1920)
+        assert sum(1 for _ in f.decode(v)) == 15
+
+
+async def test_story_with_the_visuals(monkeypatch):
+    from spot import app as app_module, reel
+    monkeypatch.setattr("spot.app.Listener", Deaf)
+    monkeypatch.setattr(reel, "SECONDS", 1.5)
+    shared, videos = [], []
+    monkeypatch.setattr(app_module.share, "share", lambda img, kind: shared.append(img) or (True, "x.png"))
+    monkeypatch.setattr(app_module.share, "share_video", lambda r, layer: videos.append((r, layer)) or (True, "x.mp4"))
+    app = make()
+    async with app.run_test(size=(120, 40)) as pilot:
+        await until(pilot, lambda: app.current_track == "t1")
+        await pilot.press("x")
+        stage = app.query_one(Stage)
+        await until(pilot, lambda: stage._strips)
+        await pilot.press("y")
+        await until(pilot, lambda: shared)
+        assert shared[0].size == (1080, 1920)
+        await until(pilot, lambda: videos)
+        r, layer = videos[0]
+        assert stage.reel is None and len(r.frames) >= 30 and layer.mode == "RGBA"
+        assert layer.getpixel((0, 0))[3] == 0 and layer.getpixel((540, 960))[3] > 200
 
 
 def test_random_odds():

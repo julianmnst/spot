@@ -54,12 +54,12 @@ def _linux_copy(path: Path) -> bool:
     return False
 
 
-def share(img: Image.Image, kind: str) -> tuple[bool, str]:
-    """(is it on the clipboard, where the file is). Blocking."""
-    name = f"spot-{kind}-{time.strftime('%Y%m%d-%H%M%S')}.png"
+def _keep(name: str, write) -> tuple[bool, str]:
+    """Write a file where the user finds it, and put it on the clipboard: (copied, where)."""
     if env.IS_WINDOWS or env.is_wsl():
+        CACHE_DIR.mkdir(parents=True, exist_ok=True)
         tmp = CACHE_DIR / name
-        img.save(tmp)
+        write(tmp)
         where = _windows_copy(tmp)
         if where:
             tmp.unlink(missing_ok=True)
@@ -68,5 +68,15 @@ def share(img: Image.Image, kind: str) -> tuple[bool, str]:
     folder = _pictures() / "spot"
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / name
-    img.save(path)
-    return _linux_copy(path), str(path)
+    write(path)
+    return path.suffix == ".png" and _linux_copy(path), str(path)
+
+
+def share(img: Image.Image, kind: str) -> tuple[bool, str]:
+    """(is it on the clipboard, where the file is). Blocking."""
+    return _keep(f"spot-{kind}-{time.strftime('%Y%m%d-%H%M%S')}.png", img.save)
+
+
+def share_video(reel, layer: Image.Image) -> tuple[bool, str]:
+    """The story video: on Windows the file is copied, to paste it like any file. Blocking."""
+    return _keep(f"spot-story-{time.strftime('%Y%m%d-%H%M%S')}.mp4", lambda path: reel.save(path, layer))

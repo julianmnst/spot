@@ -68,8 +68,13 @@ Set `cover_style` in `~/.config/spot/config.toml`, or press `c` to cycle
 
 `listen.py` (PCM; `listen.ps1` on Windows/WSL) -> `sound.py` (numbers from 0 to 1, every band against its
 own recent peak, so the volume does not matter) -> a scene of `visuals.py` (light on a canvas) -> `ink()`
-(characters) -> `stage.py` (the pane, 30 fps, knobs). Live: nothing is recorded or stored. Colors come from
+(characters) -> `stage.py` (the pane, 30 fps, knobs). Live: no sound is recorded or stored. Colors come from
 the cover; the song is the seed, and every section of it changes the currents.
+
+`y` with the visuals showing: `reel.py` draws the same scene again on a 54x48 grid (the story's shape) for 15 s,
+keeping only characters and colors; then, in a thread, cells become pixels and the card goes on top, encoded
+with PyAV (H.264, 1080x1920, 30 fps). The panes sit on a grid (`SpotApp.arrangement`), so the visuals can take
+the tracks' place with tracks and queue moved to the left.
 
 ## Pages
 

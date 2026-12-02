@@ -108,10 +108,10 @@ quit. Quitting with `q`, or closing the terminal, pauses the music.
 | `c` | Next cover style |
 | `v` | Lyrics mode: the player and big synced lyrics |
 | `b` | Letters of lyrics mode: twice the size or normal |
-| `x` | Visuals: pictures made live from the sound, the cover and the lyrics. `←`/`→` scene (words, cover, currents, page), `e` knobs, `d` fixed or random mode (random: every song, another scene, ink and mirror), `z` shuffle, `Backspace` reset, `Esc` leave |
+| `x` | Visuals, as a pane (wide windows: tracks and queue on the left, then the player, the visuals and the lyrics): pictures made live from the sound, the cover and the lyrics. `←`/`→` scene (words, cover, currents, page), `e` knobs, `d` fixed or random mode (random: every song, another scene, ink and mirror), `z` shuffle, `Backspace` reset, `Esc` leave |
 | `t` | Take the colors of the app from the cover, or from the theme |
 | `m` | Miniature covers: albums, artists and playlists / tracks too / off |
-| `y` | Share: a 1080x1920 image of what is playing, copied to the clipboard and saved in `Pictures/spot` (with the lyrics, in lyrics mode) |
+| `y` | Share: a 1080x1920 image of what is playing, copied to the clipboard and saved in `Pictures/spot` (with the lyrics, in lyrics mode). With the visuals showing they are its background, and 15 s of them are saved as a story video (MP4) too, copied as a file on Windows |
 | `Y` | Same with the whole window |
 | `u` | Update spot and restart it, without stopping the music |
 | `?` `F1` | Help: every key, explained |
@@ -175,7 +175,7 @@ A script that toggles spot from a key binding can use the PID in
 
 ## Limitations
 
-- The visuals hear only the Spotify app on Windows and WSL (Windows 10 2004 or later), and everything the speakers play on Linux (needs `parec` or `pw-record`). Nothing is recorded. When the music plays on another device there is no sound to hear.
+- The visuals hear only the Spotify app on Windows and WSL (Windows 10 2004 or later), and everything the speakers play on Linux (needs `parec` or `pw-record`). No sound is recorded or stored. When the music plays on another device there is no sound to hear.
 
 These come from the Spotify Web API for apps in development mode:
 

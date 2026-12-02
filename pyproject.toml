@@ -10,6 +10,7 @@ dependencies = [
     "httpx>=0.27",
     "pillow>=10.0",
     "numpy>=2.0",
+    "av>=12.0",              # the story video (MP4)
     "dbus-fast>=2.0; sys_platform == 'linux'",
 ]
 
