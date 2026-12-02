@@ -59,7 +59,8 @@ class Stage(Widget, can_focus=True):
         self.told = False                      # that the music cannot be heard
         self._colors_of: tuple = ()
         self.cost = 0.0
-        self.reel: reel.Reel | None = None     # a story being recorded
+        self.showing = False                   # the pane is on screen
+        self.reel: reel.Reel | None = None     # a video being recorded
         self.on_reel = lambda r: None          # it is over
 
     @property
@@ -95,33 +96,54 @@ class Stage(Widget, can_focus=True):
 
     # ── Running ────────────────────────────────────────────────
     def play(self) -> None:
+        """The pane is showing."""
+        if not self.showing:
+            self.showing = True
+            self._run()
+            self.say(f"{self.scene.name}   ←/→ scenes   e knobs   d fixed/random   ? help   esc leave", 4)
+
+    def stop(self) -> None:
+        """The pane is hidden; a video being recorded goes on."""
+        self.showing = False
+        if self.reel is None:
+            self._halt()
+
+    def _run(self) -> None:
         if self._timer is None:
             self.analyzer = Analyzer()
             self.listener.start()
             self._last = time.monotonic()
             self._free_at, self.told = 0.0, False
             self._timer = self.set_interval(1 / FPS, self.tick)
-            self.say(f"{self.scene.name}   ←/→ scenes   e knobs   d fixed/random   ? help   esc leave", 4)
 
-    def record(self) -> reel.Reel:
-        """Start recording a story; its first frame is there already."""
-        self.end_reel()
-        w = self.world
-        w.knobs = self.effective()
-        self.reel = reel.Reel(self.scene, w, self.background)
-        return self.reel
-
-    def end_reel(self) -> None:
-        r, self.reel = self.reel, None
-        if r is not None:
-            self.on_reel(r)
-
-    def stop(self) -> None:
-        self.end_reel()
+    def _halt(self) -> None:
         if self._timer is not None:
             self._timer.stop()
             self._timer = None
             self.listener.stop()
+
+    # ── Videos and pictures to share ───────────────────────────
+    def story(self, seconds: float | None) -> reel.Story:
+        """The visuals in the shape of a story, already going. Recorded unless seconds is 0."""
+        w = self.world
+        self.refresh_world(w)
+        w.knobs = self.effective()
+        r = reel.Story(self.scene, w, self.background, seconds)
+        if seconds != 0:
+            self.record(r)
+        return r
+
+    def record(self, r: reel.Reel) -> None:
+        self.end_reel()
+        self.reel = r
+        self._run()
+
+    def end_reel(self) -> None:
+        r, self.reel = self.reel, None
+        if r is not None:
+            if not self.showing:
+                self._halt()
+            self.on_reel(r)
 
     def set_look(self, image, pal: dict, vivid: bool) -> None:
         key = (image if vivid else None, pal["bg"], pal["a1"], pal["a2"])
@@ -134,7 +156,8 @@ class Stage(Widget, can_focus=True):
     def tick(self) -> None:
         now = time.monotonic()
         rows, cols = self.size.height, self.size.width
-        if now < self._free_at or rows < 2 or cols < 4 or not self.display:
+        visible = self.showing and self.display and rows >= 2 and cols >= 4
+        if now < self._free_at or not (visible or self.reel):
             return
         dt = min(0.1, now - self._last)
         self._last = now
@@ -151,7 +174,8 @@ class Stage(Widget, can_focus=True):
             self.told = True
             self.say(self.listener.problem, 10)
         w.knobs = self.effective()
-        self.draw(rows, cols, dt)
+        if visible:
+            self.draw(rows, cols, dt)
         if self.reel is not None:
             self.reel.add(w, dt)
             if self.reel.done:
@@ -159,7 +183,8 @@ class Stage(Widget, can_focus=True):
         took = time.monotonic() - now
         self.cost += (took - self.cost) * 0.1
         self._free_at = now + took / BUSY
-        self.refresh()
+        if visible:
+            self.refresh()
 
     def draw(self, rows: int, cols: int, dt: float) -> None:
         chars, fg, bg = reel.cells(self.scene, self.world, rows, cols, dt, self.background)
@@ -168,9 +193,6 @@ class Stage(Widget, can_focus=True):
             self._write(chars, fg, bg, rows // 2, None, self.scene.caption, 0xFFFFFF)
         if self.panel:
             self._draw_panel(chars, fg, bg)
-        elif self.reel is not None and time.monotonic() >= self.message_until:
-            left = reel.SECONDS - (time.monotonic() - self.reel.start)
-            self._write(chars, fg, bg, rows - 1, 1, f" ● recording the story video · {left:.0f} s ", 0xFF6666)
         elif time.monotonic() < self.message_until:
             self._write(chars, fg, bg, rows - 1, 1, self.message, 0xFFFFFF)
         self._strips = self._to_strips(chars, fg, bg)

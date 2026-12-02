@@ -81,6 +81,8 @@ class FakePlayer(Player):
 
     async def seek(self, offset_s):
         self.calls.append(f"seek {offset_s}")
+        s = self.state
+        s.set_position(max(0.0, min(s.position + offset_s, (s.length or 1e9) - 1)))
 
     async def set_volume(self, v):
         raise NotImplementedError

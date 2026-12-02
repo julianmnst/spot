@@ -71,10 +71,11 @@ own recent peak, so the volume does not matter) -> a scene of `visuals.py` (ligh
 (characters) -> `stage.py` (the pane, 30 fps, knobs). Live: no sound is recorded or stored. Colors come from
 the cover; the song is the seed, and every section of it changes the currents.
 
-`y` with the visuals showing: `reel.py` draws the same scene again on a 54x48 grid (the story's shape) for 15 s,
+`y` (a menu, `sharing.py`) for a video of the player: `reel.py` draws the same scene again on a 54x48 grid (the story's shape) for 15 s,
 keeping only characters and colors, the song's position (the card's time and lyrics follow it) and the
 sound the listener hears; then, in a thread, cells become pixels and the card goes on top, encoded
-with PyAV (H.264, 1080x1920, 30 fps, AAC). The panes sit on a grid (`SpotApp.arrangement`), so the visuals can take
+with PyAV (H.264, 1080x1920, 30 fps, AAC). The stage runs while it records even with its pane hidden.
+A video of the window keeps the screen's segments instead. The panes sit on a grid (`SpotApp.arrangement`), so the visuals can take
 the tracks' place with tracks and queue moved to the left.
 
 ## Pages

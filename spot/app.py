@@ -18,7 +18,7 @@ from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.widgets import DataTable, Input, OptionList, Static
 
-from spot import __version__, auth, cover, env, lyrics, minis, palette, player, reel, resolve, settings, share, shot, theme, update, visuals
+from spot import __version__, auth, cover, env, lyrics, minis, palette, player, reel, resolve, settings, share, sharing, shot, theme, update, visuals
 from spot.api import Api, SpotifyError
 from spot.details import Details, image_url
 from spot.pagehead import PageHeader
@@ -29,6 +29,7 @@ from spot.panes import (Item, Items, Library, Lyrics, Queue, album_item, artist_
                         playlist_item, track_item)
 from spot.player import PlayerError
 from spot.help import Help
+from spot.sharing import Choose
 from spot.listen import Listener
 from spot.setup import SetupScreen
 from spot.smtc import SmtcPlayer
@@ -98,8 +99,8 @@ class SpotApp(App):
         Binding("u", "update", "update"),
         Binding("b", "big_lyrics", "big lyrics"),
         Binding("t", "cover_colors", "colors from the cover"),
-        Binding("y", "share('story')", "share image"),
-        Binding("Y", "share('window')", "copy window", show=False),
+        Binding("y", "share", "share"),
+        Binding("Y", "share('image window')", "copy window", show=False),
         Binding("0", "pane('nowplaying')", show=False),
         Binding("1", "pane('library')", show=False),
         Binding("2", "pane('items')", show=False),
@@ -140,6 +141,8 @@ class SpotApp(App):
         self.player_only = False              # 0 toggles: hide every pane but the player
         self.lyrics_mode = False              # v toggles: only the player and big lyrics
         self.visual_mode = False              # x toggles: only the visuals
+        self.last_share, self.last_length = "image", str(reel.LENGTHS[0])     # what y offered first
+        self.recording = False                # the key hints say so
         self._visual_pos = 0.0
         self._lines_from: list | None = None
         self.listener = Listener(linux_app=not isinstance(self.player, SmtcPlayer))
@@ -179,7 +182,7 @@ class SpotApp(App):
 
     def on_mount(self) -> None:
         for pid, (key, title) in PANES.items():
-            self.query_one(f"#{pid}").border_title = title if pid == "nowplaying" else f"[{key}] {title}"
+            self.query_one(f"#{pid}").border_title = title if pid == "nowplaying" else f"\\[{key}] {title}"
         stage = self.query_one(Stage)
         stage.refresh_world, stage.on_change = self.fill_world, self.save_visuals
         self.apply_theme()
@@ -314,7 +317,7 @@ class SpotApp(App):
         for pid in PANES:
             self.query_one(f"#{pid}").display = pid in vis
         stage = self.query_one(Stage)
-        self.query_one(KeyHints).display = not (self.visual_mode and vis == ["stage"])
+        self.query_one(KeyHints).display = self.recording or not (self.visual_mode and vis == ["stage"])
         if stage.display and not isinstance(self.screen, SetupScreen):
             stage.play()
         else:
@@ -425,36 +428,73 @@ class SpotApp(App):
         self.settings_mtime = self._settings_mtime()
 
     @work(exclusive=True, group="share")
-    async def action_share(self, kind: str) -> None:
-        np = self.np
-        if kind == "story" and not np.state.title:
+    async def action_share(self, what: str = "") -> None:
+        stage = self.query_one(Stage)
+        if stage.reel is not None:             # y again: the video ends here
+            stage.end_reel()
+            return
+        if not what:
+            what = await self.push_screen_wait(Choose("Share", sharing.WHAT, self.last_share))
+            if not what:
+                return
+            self.last_share = what
+        seconds: float | None = None
+        if "video" in what:
+            length = await self.push_screen_wait(Choose("How long", sharing.LONG, self.last_length))
+            if length is None:
+                return
+            self.last_length, seconds = length, int(length) or None
+        np, pane = self.np, self.query_one(Lyrics)
+        window = "window" in what
+        if not window and not np.state.title:
             self.notify("Play something first", severity="warning")
             return
+        lyrics = "lyrics" in what and bool(pane.synced)
+        if "lyrics" in what and not lyrics:
+            self.notify("This song has no synced lyrics: the player alone", severity="warning", timeout=4)
         pal, image, style = dict(np.pal), np.image, np.cover_style
-        if kind == "story":
-            pane, stage = self.query_one(Lyrics), self.query_one(Stage)
-            big = (self.lyrics_mode or self.visual_mode) and pane.synced
-            words = shot.lyric_rows(pane.synced, pane.active, shot.LYRIC_COLS, shot.LYRIC_ROWS, pal) if big else []
-            info = np.info_lines(40)
-            if stage.display and stage._timer is not None:      # the visuals behind it, and a video
-                r = stage.record()
-                under = r.still()
-                stage.on_reel = lambda r: self.save_reel(r, self.story_cards(r, big, image, pal, style))
-                draw = lambda: shot.card(image, info, words, pal, style, under).convert("RGB")
-                self.notify(f"Recording {reel.SECONDS} s of visuals for the story video…", timeout=4)
+        if "video" in what:
+            if window:
+                stage.on_reel = lambda r: self.save_reel(r, None)
+                stage.record(reel.Window(self.grab_screen, self.size.width, pal, seconds))
             else:
-                draw = lambda: shot.card(image, info, words, pal, style)
-        else:
-            rows, cols = [list(strip) for strip in self.screen._compositor.render_strips()], self.size.width
+                r = stage.story(seconds)
+                stage.on_reel = lambda r: self.save_reel(r, self.story_cards(r, lyrics, image, pal, style))
+            self.show_recording()
+            return
+        if window:
+            rows, cols = self.grab_screen(), self.size.width
             draw = lambda: shot.window(rows, cols, pal)
+        else:
+            words = shot.lyric_rows(pane.synced, pane.active, shot.LYRIC_COLS, shot.LYRIC_ROWS, pal) if lyrics else []
+            info = np.info_lines(40)
+            under = stage.story(0).still() if stage.showing else None      # the visuals behind it
+            draw = lambda: shot.card(image, info, words, pal, style, under).convert("RGB")
         try:
-            copied, where = await asyncio.to_thread(lambda: share.share(draw(), kind))
+            copied, where = await asyncio.to_thread(lambda: share.share(draw(), "window" if window else "story"))
         except Exception as e:
             self.notify(f"Could not make the image: {e}", severity="error")
             return
         self.notify(f"Saved in {where}", title="Copied, paste it anywhere" if copied
                     else "Saved, but not copied" + ("" if env.IS_WINDOWS or env.is_wsl() else " (needs wl-copy or xclip)"),
                     severity="information" if copied else "warning", timeout=6)
+
+    def grab_screen(self) -> list[list]:
+        """What the screen shows, but the last row while it says that a video is being recorded."""
+        rows = [list(strip) for strip in self.screen._compositor.render_strips()]
+        return rows[:-1] if self.query_one(Stage).reel is not None else rows
+
+    def show_recording(self) -> None:
+        """The key hints say it while a video is recorded."""
+        hints, r = self.query_one(KeyHints), self.query_one(Stage).reel
+        if r is not None:
+            limit = f"/{r.seconds:.0f}" if r.seconds else f" (at most {reel.LONGEST})"
+            hints.update(Text.assemble(("● ", "bold red"), (f"recording {r.elapsed:.0f}{limit} s", "bold"), "   y stops it"))
+            hints.display, self.recording = True, True
+        elif self.recording:
+            self.recording = False
+            hints.update(self.hints())
+            self.apply_layout()
 
     def story_cards(self, r: "reel.Reel", big: bool, image, pal: dict, style: str):
         """What the card shows at every frame: the time and the lyrics move on with the song.
@@ -481,15 +521,18 @@ class SpotApp(App):
     async def save_reel(self, r: "reel.Reel", cards) -> None:
         if self.closing():
             return
-        if len(r.frames) < reel.FPS:
-            self.notify("The story video stopped too soon", severity="warning")
+        self.show_recording()
+        if len(r.frames) < reel.FPS // 2:
+            self.notify("The video stopped too soon", severity="warning")
             return
+        self.notify("Making the video…", timeout=4)
+        save = (lambda path: r.save(path)) if cards is None else (lambda path: r.save_with(path, *cards()))
         try:
-            copied, where = await asyncio.to_thread(lambda: share.share_video(r, *cards()))
+            copied, where = await asyncio.to_thread(lambda: share.share_video(save))
         except Exception as e:
             self.notify(f"Could not make the video: {e}", severity="error")
             return
-        self.notify(f"Saved in {where}", title="Story video ready" + (", copied" if copied else ""), timeout=8)
+        self.notify(f"Saved in {where}", title="Video ready" + (", copied" if copied else ""), timeout=8)
 
     def action_pane(self, pid: str) -> None:
         if pid == "nowplaying":
@@ -740,6 +783,8 @@ class SpotApp(App):
             return
         self.follow_cover()
         self.np.refresh()
+        if self.recording or self.query_one(Stage).reel is not None:
+            self.show_recording()
 
     def tick_lyrics(self) -> None:
         if self.closing():
@@ -1096,6 +1141,15 @@ class SpotApp(App):
         await self._safe(self.player.previous())
 
     async def action_seek(self, seconds: int) -> None:
+        """Held down, the keys stop at the start and the end of the song instead of going on."""
+        s, step = self.np.state, seconds
+        pos = s.position
+        if seconds < 0:
+            seconds = max(seconds, -pos)
+        elif s.length:
+            seconds = min(seconds, s.length - 1 - pos)
+        if not s.title or abs(seconds) < 0.5 or seconds * step < 0:
+            return
         await self._safe(self.player.seek(seconds))
 
     async def action_volume(self, delta: int) -> None:

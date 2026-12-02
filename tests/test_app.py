@@ -71,10 +71,25 @@ async def test_keys():
     app = make()
     async with app.run_test(size=(183, 48)) as pilot:
         await until(pilot, lambda: app.current_track == "t1" and app.np.state.volume == 0.8)
+        app.np.state.set_position(30.0)
         await pilot.press("space", "full_stop", "comma", "minus", "s")
         await pilot.pause(0.5)
         assert [c for c in app.player.calls if c != "open"] == ["play_pause", "seek 10", "seek -10", "shuffle True"]
         assert "volume 75" in app.api.calls and app.np.state.volume == 0.75
+
+
+async def test_seeking_stops_at_the_ends_of_the_song():
+    app = make()
+    async with app.run_test(size=(183, 48)) as pilot:
+        await until(pilot, lambda: app.current_track == "t1")
+        app.player.calls.clear()
+        app.np.state.status = "Paused"
+        app.np.state.set_position(4.0)
+        await pilot.press("comma", "comma", "comma")              # 4 s in: back to the start, then nothing
+        app.np.state.set_position(app.np.state.length - 3)
+        await pilot.press("full_stop", "full_stop")
+        await pilot.pause(0.3)
+        assert app.player.calls == ["seek -4.0", "seek 2.0"]
         await pilot.press("q")
     assert app.player.calls[-1] == "close"
 
@@ -116,14 +131,14 @@ async def test_lyrics_mode(size):
         assert app.visible_panes() == before
 
 
-@pytest.mark.parametrize("key,size", [("y", (1080, 1920)), ("Y", None)])
+@pytest.mark.parametrize("key,size", [(("y", "2"), (1080, 1920)), (("y", "1"), (1080, 1920)), (("Y",), None)])
 async def test_share(monkeypatch, key, size):
     shared = []
     monkeypatch.setattr(app_module.share, "share", lambda img, kind: shared.append((img, kind)) or (True, "x.png"))
     app = make()
     async with app.run_test(size=(90, 40)) as pilot:
         await until(pilot, lambda: app.current_track == "t1")
-        await pilot.press("v", key)
+        await pilot.press("v", *key)
         await until(pilot, lambda: shared)
         assert size is None or shared[0][0].size == size
         assert len(shared[0][0].getcolors(1 << 24)) > 3          # something got drawn

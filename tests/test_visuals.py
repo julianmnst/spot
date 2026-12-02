@@ -256,10 +256,9 @@ async def test_visuals_panel_on_a_wide_window(monkeypatch):
 def test_reel_makes_a_story_video(tmp_path, monkeypatch):
     import av
     from spot import reel, shot
-    monkeypatch.setattr(reel, "SECONDS", 0.5)
     w = World(title="One", lines=["la la la"], active=0)
     w.knobs = visuals.defaults("words")
-    r = reel.Reel(SCENES[0](), w, np.zeros(3, np.float32))
+    r = reel.Story(SCENES[0](), w, np.zeros(3, np.float32), 0.5)
     noise = song(seconds=1)
     while not r.done:
         r.sound.append(noise[:1470])
@@ -270,7 +269,7 @@ def test_reel_makes_a_story_video(tmp_path, monkeypatch):
     assert r.still().size == shot.STORY
     cards = [Image.new("RGBA", shot.STORY, (0, 0, 0, 0)), Image.new("RGBA", shot.STORY, (255, 0, 0, 255))]
     which = [0] * (len(r.frames) - 3) + [1] * 3           # the card changes at the end
-    r.save(tmp_path / "s.mp4", cards, which)
+    r.save_with(tmp_path / "s.mp4", cards, which)
     with av.open(str(tmp_path / "s.mp4")) as f:
         v, a = f.streams.video[0], f.streams.audio[0]
         assert (v.codec_context.name, v.width, v.height) == ("h264", 1080, 1920)
@@ -282,27 +281,52 @@ def test_reel_makes_a_story_video(tmp_path, monkeypatch):
         assert heard.shape[1] > 44100 * 0.4 and np.abs(heard).max() > 0.05
 
 
-async def test_story_with_the_visuals(monkeypatch):
-    from spot import app as app_module, reel
+async def test_share_menu_images_and_videos(monkeypatch, tmp_path):
+    import av
+    from spot import app as app_module
     monkeypatch.setattr("spot.app.Listener", Deaf)
-    monkeypatch.setattr(reel, "SECONDS", 1.5)
     shared, videos = [], []
-    monkeypatch.setattr(app_module.share, "share", lambda img, kind: shared.append(img) or (True, "x.png"))
-    monkeypatch.setattr(app_module.share, "share_video", lambda r, cards, which: videos.append((r, cards, which)) or (True, "x.mp4"))
+    monkeypatch.setattr(app_module.share, "share", lambda img, kind: shared.append((img, kind)) or (True, "x.png"))
+
+    def video(save):
+        path = tmp_path / f"{len(videos)}.mp4"
+        save(path)
+        videos.append(path)
+        return True, str(path)
+
+    monkeypatch.setattr(app_module.share, "share_video", video)
     app = make()
     async with app.run_test(size=(120, 40)) as pilot:
         await until(pilot, lambda: app.current_track == "t1")
-        await pilot.press("x")
         stage = app.query_one(Stage)
+        await pilot.press("x")
         await until(pilot, lambda: stage._strips)
-        await pilot.press("y")
+        await pilot.press("y", "2")                       # image, lyrics, the visuals behind
         await until(pilot, lambda: shared)
-        assert shared[0].size == (1080, 1920)
-        await until(pilot, lambda: videos)
-        r, cards, which = videos[0]
-        assert stage.reel is None and len(r.frames) >= 30 and len(which) == len(r.frames) == len(r.positions)
-        assert r.sound and all(c.mode == "RGBA" for c in cards) and len(cards) == len(set(which))
-        assert cards[0].getpixel((0, 0))[3] == 0 and cards[0].getpixel((540, 960))[3] > 200
+        assert shared[0][0].size == (1080, 1920) and shared[0][1] == "story"
+        await pilot.press("escape")
+        assert not stage.showing and not app.listener.on
+
+        await pilot.press("y", "4", "3")                  # video with lyrics, until y
+        await until(pilot, lambda: stage.reel is not None and app.listener.on)
+        await until(pilot, lambda: "recording" in str(app.query_one("KeyHints").render()))
+        await until(pilot, lambda: len(stage.reel.frames) > 25)
+        await pilot.press("y")
+        await until(pilot, lambda: videos, timeout=30)
+        assert stage.reel is None and not app.listener.on and "recording" not in str(app.query_one("KeyHints").render())
+        with av.open(str(videos[0])) as f:
+            v = f.streams.video[0]
+            assert (v.width, v.height) == (1080, 1920) and f.streams.audio[0].channels == 2
+
+        await pilot.press("y", "6", "3")                  # the whole window
+        await until(pilot, lambda: stage.reel is not None and len(stage.reel.frames) > 20)
+        await pilot.press("y")
+        await until(pilot, lambda: len(videos) == 2, timeout=30)
+        with av.open(str(videos[1])) as f:
+            v = f.streams.video[0]
+            assert (v.width, v.height) == (1200, 780)     # 120 x 39 rows of 10 x 20: the key hints are left out
+        await pilot.press("y", "escape")
+        assert len(shared) == 1 and app.last_share == "video window" and app.last_length == "0"
 
 
 def test_random_odds():
