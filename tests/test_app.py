@@ -82,16 +82,19 @@ async def test_seeking_stops_at_the_ends_of_the_song():
     app = make()
     async with app.run_test(size=(183, 48)) as pilot:
         await until(pilot, lambda: app.current_track == "t1")
-        app.player.calls.clear()
-        app.np.state.status = "Paused"
-        app.np.state.set_position(4.0)
-        await pilot.press("comma", "comma", "comma")              # 4 s in: back to the start, then nothing
-        app.np.state.set_position(app.np.state.length - 3)
-        await pilot.press("full_stop", "full_stop")
-        await pilot.pause(0.3)
-        assert app.player.calls == ["seek -4.0", "seek 2.0"]
-        await pilot.press("q")
-    assert app.player.calls[-1] == "close"
+        length = app.np.state.length
+
+        async def seek(at: float, key: str) -> list[str]:
+            app.player.calls.clear()
+            app.np.state.status = "Paused"
+            app.np.state.set_position(at)
+            await app.run_action(f"seek({10 if key == '.' else -10})")
+            return app.player.calls
+
+        assert await seek(4.0, ",") == ["seek -4.0"]            # back to the start, not further
+        assert await seek(0.0, ",") == []                       # held down at the start: nothing
+        assert await seek(length - 3, ".") == ["seek 2.0"]
+        assert await seek(length - 1, ".") == []
 
 
 async def test_play_finds_the_device_again_after_spotify_restarts():

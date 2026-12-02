@@ -18,7 +18,7 @@ from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.widgets import DataTable, Input, OptionList, Static
 
-from spot import __version__, auth, cover, env, lyrics, minis, palette, player, reel, resolve, settings, share, sharing, shot, theme, update, visuals
+from spot import __version__, auth, cover, env, lyrics, minis, palette, player, reel, resolve, settings, share, sharing, shot, taskbar, theme, update, visuals
 from spot.api import Api, SpotifyError
 from spot.details import Details, image_url
 from spot.pagehead import PageHeader
@@ -1237,6 +1237,8 @@ def main() -> None:
     app = SpotApp(Api(auth.load_token() if auth.client_id() else None), force_setup=args.command == "setup")
     app.player.started_app = owns_app
     result = None
+    button = None if os.environ.get("SPOT_BUTTON") else taskbar.own_button()
+    os.environ["SPOT_BUTTON"] = "1"     # spot started again by an update keeps this one
     try:
         result = app.run()
     finally:
@@ -1247,7 +1249,11 @@ def main() -> None:
                 PID_FILE.unlink()
         except OSError:
             pass
-    if result == UPDATE:
-        update.install()             # if it fails, the same version comes back
-        raise SystemExit(update.restart(app.player.started_app))
-    raise SystemExit(app.return_code or 0)
+    try:
+        if result == UPDATE:
+            update.install()             # if it fails, the same version comes back
+            raise SystemExit(update.restart(app.player.started_app))
+        raise SystemExit(app.return_code or 0)
+    finally:
+        if button is not None and button.stdin:
+            button.stdin.close()         # the window goes back to the other terminals

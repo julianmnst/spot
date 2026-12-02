@@ -175,6 +175,7 @@ A script that toggles spot from a key binding can use the PID in
 
 ## Limitations
 
+- On Windows (and WSL), spot's terminal window gets a taskbar button of its own with spot's icon while spot runs, instead of joining the other terminal windows. Start spot in a window of its own: the whole window moves, with its other tabs.
 - The visuals hear only the Spotify app on Windows and WSL (Windows 10 2004 or later), and everything the speakers play on Linux (needs `parec` or `pw-record`). No sound is recorded or stored, except the 15 s of a story video you ask for with `y`. When the music plays on another device there is no sound to hear.
 
 These come from the Spotify Web API for apps in development mode:

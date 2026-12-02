@@ -96,3 +96,13 @@ def test_share_saves_without_a_clipboard(monkeypatch, tmp_path):
     monkeypatch.setattr(share, "_linux_copy", lambda p: False)
     copied, where = share.share(Image.new("RGB", (4, 4)), "story")
     assert not copied and Image.open(where).size == (4, 4)
+
+
+def test_taskbar_icon_and_helper(tmp_path, monkeypatch):
+    from PIL import Image
+    from spot import env, taskbar
+    ico = taskbar.icon(tmp_path / "spot.ico")
+    assert Image.open(ico).size == (256, 256)
+    assert taskbar.SCRIPT.read_bytes().isascii()          # Windows PowerShell 5.1
+    monkeypatch.setattr(env, "powershell", lambda: None)
+    assert taskbar.own_button() is None                   # no Windows: nothing to do
