@@ -3,6 +3,7 @@
 CHANGES = [
     ("0.7.2", "2026-12-02", [
         "w: what changed in every version (this list); after an update spot says what is new once",
+        "Fixed: spot crashed when the window changed size with a list of covers scrolled down",
     ]),
     ("0.7.1", "2026-12-02", [
         "Windows: spot's window gets a taskbar button of its own, with spot's icon, while it runs",

@@ -147,6 +147,31 @@ async def test_share(monkeypatch, key, size):
         assert len(shared[0][0].getcolors(1 << 24)) > 3          # something got drawn
 
 
+async def test_resizing_a_scrolled_list_with_covers(monkeypatch):
+    async def art(*a):
+        return Image.new("RGB", (64, 64), (200, 30, 30))
+
+    monkeypatch.setattr(app_module.cover, "fetch", art)
+    songs = [track(f"S{i}", album=f"A{i}", tid=f"s{i}") for i in range(60)]
+    for i, t in enumerate(songs):
+        t["album"]["images"] = [{"url": "big"}, {"url": f"small{i}"}]
+    app = make()
+    async with app.run_test(size=(183, 48)) as pilot:
+        await until(pilot, lambda: app.query_one(Items).items and app.current_track)
+        app.change_setting("miniatures", "all", "")
+        items = app.query_one(Items)
+        items.set_items([track_item(t) for t in songs])
+        await until(pilot, lambda: items.minis and "rgb(200,30,30)" in str(items.get_cell("0", "art").spans))
+        items.focus()
+        items.move_cursor(row=40)
+        await until(pilot, lambda: items.scroll_y > 20 and "rgb(200,30,30)" in str(items.get_cell("40", "art").spans))
+        await pilot.resize_terminal(150, 40)             # redrawn while scrolled: no crash
+        await pilot.press("x")
+        await pilot.resize_terminal(183, 48)
+        await pilot.pause(0.3)
+        assert items.row_count == 60
+
+
 async def test_miniatures(monkeypatch):
     async def art(*a):
         return Image.new("RGB", (64, 64), (200, 30, 30))

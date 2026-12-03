@@ -224,6 +224,8 @@ class Items(DataTable):
             y += minis.HEIGHT if tall else 1
             if not tall or not self.scroll_y - seen <= at <= self.scroll_y + 2 * seen:
                 continue
+            if i >= self.row_count:                # emptied for a redraw: rows come back after
+                return
             pixels = self.app.minis.get(minis.url_of(self.items[i].data))
             if pixels is not None and self._drawn.get(i) is not pixels:
                 self._drawn[i] = pixels
