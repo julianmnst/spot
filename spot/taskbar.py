@@ -43,6 +43,24 @@ def _window() -> int:
         return 0
 
 
+HELPER: subprocess.Popen | None = None      # the one own_button started, for full()
+
+
+def full(on: bool) -> bool:
+    """Windows: the terminal window covers the whole monitor, or goes back. False if it cannot."""
+    global HELPER
+    if HELPER is None or HELPER.poll() is not None:
+        HELPER = own_button()               # spot restarted by an update has none yet
+    if HELPER is None or HELPER.stdin is None:
+        return False
+    try:
+        HELPER.stdin.write(f"full {int(on)}\n".encode())
+        HELPER.stdin.flush()
+        return True
+    except OSError:
+        return False
+
+
 def own_button() -> subprocess.Popen | None:
     """Keep the returned process until spot quits: when it ends, the window is given back."""
     exe = env.powershell()
@@ -53,10 +71,12 @@ def own_button() -> subprocess.Popen | None:
         return None
     relaunch = f'"{Path(sys.argv[0]).with_suffix(".exe")}"' if env.IS_WINDOWS else ""
     kw: dict = {"creationflags": subprocess.CREATE_NO_WINDOW} if env.IS_WINDOWS else {"start_new_session": True}
+    global HELPER
     try:
-        return subprocess.Popen(
+        HELPER = subprocess.Popen(
             [exe, "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
              "-File", env.windows_path(SCRIPT), str(window), env.windows_path(icon(CACHE_DIR / "spot.ico")), relaunch],
             stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **kw)
+        return HELPER
     except OSError:
         return None

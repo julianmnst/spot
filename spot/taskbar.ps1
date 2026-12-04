@@ -3,6 +3,8 @@
 # to how it was. Started by spot.taskbar. ASCII only, Windows PowerShell 5.1.
 #
 # Window: the window handle, or 0 for the window in front (from WSL).
+# Lines on stdin: "full 1" makes the window cover the monitor (F11 in Windows Terminal),
+# "full 0" gives back the size it had. spot only undoes a full screen it made.
 param([string]$Window, [string]$Icon, [string]$Relaunch)
 $ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @'
@@ -28,6 +30,26 @@ public static class SpotBar {
     [DllImport("shell32.dll")]
     static extern int SHGetPropertyStoreForWindow(IntPtr hwnd, ref Guid iid, [MarshalAs(UnmanagedType.Interface)] out IPropertyStore store);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out Rect r);
+    [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+    [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
+    [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+
+    [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)] public struct MonitorInfo { public int Size; public Rect Monitor, Work; public uint Flags; }
+
+    public static bool IsFull(IntPtr hwnd) {
+        Rect r; MonitorInfo m = new MonitorInfo(); m.Size = Marshal.SizeOf(typeof(MonitorInfo));
+        if (!GetWindowRect(hwnd, out r) || !GetMonitorInfo(MonitorFromWindow(hwnd, 2), ref m)) return false;
+        return r.Left <= m.Monitor.Left && r.Top <= m.Monitor.Top && r.Right >= m.Monitor.Right && r.Bottom >= m.Monitor.Bottom;
+    }
+
+    public static void ToggleFull(IntPtr hwnd) {          // what F11 does in Windows Terminal
+        SetForegroundWindow(hwnd);
+        keybd_event(0x7A, 0, 0, UIntPtr.Zero);
+        keybd_event(0x7A, 0, 2, UIntPtr.Zero);            // KEYEVENTF_KEYUP
+    }
     [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr hwnd, uint msg, IntPtr w, IntPtr l);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     static extern IntPtr LoadImage(IntPtr inst, string name, uint type, int cx, int cy, uint flags);
@@ -80,8 +102,16 @@ if ($hwnd -eq [IntPtr]::Zero) { $hwnd = [SpotBar]::GetForegroundWindow() }
 if ($hwnd -eq [IntPtr]::Zero) { exit 1 }
 [SpotBar]::Own($hwnd, $Icon, $Relaunch)
 [Console]::Out.WriteLine('ok')
+$made = $false                  # a full screen spot made, to undo
 try {
-    while ($null -ne [Console]::In.ReadLine()) { }
+    while ($null -ne ($line = [Console]::In.ReadLine())) {
+        $want = $line -eq 'full 1'
+        if ($line -like 'full *' -and ($want -ne [SpotBar]::IsFull($hwnd)) -and ($want -or $made)) {
+            [SpotBar]::ToggleFull($hwnd)
+            $made = $want
+        } elseif ($line -eq 'full 0') { $made = $false }
+    }
 } finally {
+    if ($made -and [SpotBar]::IsFull($hwnd)) { [SpotBar]::ToggleFull($hwnd) }
     [SpotBar]::GiveBack($hwnd)
 }

@@ -322,6 +322,7 @@ class SpotApp(App):
             self.query_one(f"#{pid}").display = pid in vis
         stage = self.query_one(Stage)
         stage.set_class(self.solo == "stage", "full")
+        self.full_screen(self.solo == "stage")
         self.query_one(KeyHints).display = self.recording or not (self.visual_mode and vis == ["stage"])
         if stage.display and not isinstance(self.screen, SetupScreen):
             stage.play()
@@ -425,8 +426,16 @@ class SpotApp(App):
         if self.visual_mode:
             self.focus_pane("stage")
 
+    def full_screen(self, on: bool) -> None:
+        """The terminal covers the whole monitor while the visuals fill it (F11 in Windows Terminal)."""
+        if on == getattr(self, "_full", False) or self.is_headless:
+            return
+        self._full = on
+        if not taskbar.full(on) and self._driver is not None:
+            self._driver.write("\x1b[10;1t" if on else "\x1b[10;0t")    # xterm and the like
+
     def action_full_visuals(self) -> None:
-        """X: the visuals fill the window, without a border; X again goes back to the panel."""
+        """X: the visuals fill the screen, without a border; X again goes back to the panel."""
         full = self.solo != "stage"
         self.visual_mode, self.solo = True, "stage" if full else None
         self.apply_layout()

@@ -42,7 +42,7 @@ SECTIONS: list[tuple[str, list[tuple[str, str, str]]]] = [
         ("v", "Lyrics mode: the player and big lyrics that follow the song", "v"),
         ("b", "Lyrics mode: big or normal letters", "b"),
         ("x", "Visuals: a pane of live pictures that move with the music (x again or Esc hides it)", "x"),
-        ("X", "Visuals on the whole window (X again: back to the pane)", "X"),
+        ("X", "Visuals on the whole screen (X again or Esc: back to the pane)", "X"),
         ("c", "How covers are drawn: blocks, pixels, ascii, dots", "c"),
         ("t", "Colors from the cover, or the usual ones", "t"),
         ("m", "Small covers in lists: some, all or none", "m"),

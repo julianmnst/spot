@@ -3,6 +3,7 @@
 CHANGES = [
     ("0.7.3", "2026-12-04", [
         "u sees a new version about a minute after it is out, not five",
+        "X: the visuals go full screen, the terminal too (like F11); X again or Esc gives the window back",
     ]),
     ("0.7.2", "2026-12-02", [
         "w: what changed in every version (this list); after an update spot says what is new once",
