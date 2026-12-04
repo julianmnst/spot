@@ -133,6 +133,8 @@ class Deaf:
         self.on = False
 
     def take(self):
+        if len(self.samples) < 1470:            # the song loops: slow machines hear more of it
+            self.samples = song(seconds=4)
         part, self.samples = self.samples[:1470], self.samples[1470:]
         return part
 
