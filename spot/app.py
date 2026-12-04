@@ -782,6 +782,8 @@ class SpotApp(App):
 
     async def poll(self) -> None:
         state = await self.player.poll()
+        if self.closing():                   # quit while waiting for the player
+            return
         self.np.state = state
         if state.available and state.key != self.current_key:
             self.current_key = state.key
