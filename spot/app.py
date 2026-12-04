@@ -67,6 +67,7 @@ class SpotApp(App):
         background: $background; width: 1fr; height: 1fr;
     }
     #panes > *:focus-within, #panes > *:focus { border: solid $primary; border-title-color: $primary; }
+    #panes > #stage.full { border: none; }
     #tracks { height: 1fr; }
     #search { dock: top; display: none; border: solid $primary; background: $background; height: 3; }
     #search.visible { display: block; }
@@ -95,6 +96,7 @@ class SpotApp(App):
         Binding("o", "open_album", "go to album"),
         Binding("v", "lyrics_mode", "lyrics mode"),
         Binding("x", "visuals", "visuals"),
+        Binding("X", "full_visuals", show=False),
         Binding("m", "miniatures", "miniatures"),
         Binding("u", "update", "update"),
         Binding("w", "news", "what's new", show=False),
@@ -319,6 +321,7 @@ class SpotApp(App):
         for pid in PANES:
             self.query_one(f"#{pid}").display = pid in vis
         stage = self.query_one(Stage)
+        stage.set_class(self.solo == "stage", "full")
         self.query_one(KeyHints).display = self.recording or not (self.visual_mode and vis == ["stage"])
         if stage.display and not isinstance(self.screen, SetupScreen):
             stage.play()
@@ -416,11 +419,18 @@ class SpotApp(App):
 
     # ── Visuals ────────────────────────────────────────────────
     def action_visuals(self) -> None:
-        self.visual_mode = not self.visual_mode or bool(self.solo)
+        self.visual_mode = not self.visual_mode or (bool(self.solo) and self.solo != "stage")
         self.solo = None
         self.apply_layout()
         if self.visual_mode:
             self.focus_pane("stage")
+
+    def action_full_visuals(self) -> None:
+        """X: the visuals fill the window, without a border; X again goes back to the panel."""
+        full = self.solo != "stage"
+        self.visual_mode, self.solo = True, "stage" if full else None
+        self.apply_layout()
+        self.focus_pane("stage")
 
     def fill_world(self, w: visuals.World) -> None:
         """Before every frame: what the song is at."""

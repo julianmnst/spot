@@ -253,6 +253,26 @@ async def test_visuals_panel_on_a_wide_window(monkeypatch):
         assert not app.visual_mode and app.visible_panes() == ["library", "nowplaying", "items", "lyrics", "queue"]
 
 
+
+async def test_full_screen_visuals(monkeypatch):
+    monkeypatch.setattr("spot.app.Listener", Deaf)
+    app = make()
+    async with app.run_test(size=(183, 48)) as pilot:
+        await until(pilot, lambda: app.current_track == "t1")
+        await pilot.press("X")
+        await pilot.pause()
+        stage = app.query_one("#stage")
+        assert app.visible_panes() == ["stage"] and stage.region.width == 183 and stage.region.height == 48
+        await pilot.press("X")                 # back to the pane
+        await pilot.pause()
+        assert app.visible_panes() == ["items", "queue", "nowplaying", "stage", "lyrics"]
+        await pilot.press("X", "escape")       # Esc: back to the pane too
+        await pilot.pause()
+        assert app.visual_mode and len(app.visible_panes()) == 5
+        await pilot.press("X", "x")            # x: visuals off
+        await pilot.pause()
+        assert not app.visual_mode and "stage" not in app.visible_panes()
+
 def test_reel_makes_a_story_video(tmp_path, monkeypatch):
     import av
     from spot import reel, shot
