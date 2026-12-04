@@ -1,6 +1,9 @@
 """What changed in every version, newest first. Shown with w; a test checks the newest is __version__."""
 
 CHANGES = [
+    ("0.7.3", "2026-12-04", [
+        "u sees a new version about a minute after it is out, not five",
+    ]),
     ("0.7.2", "2026-12-02", [
         "w: what changed in every version (this list); after an update spot says what is new once",
         "Fixed: spot crashed when the window changed size with a list of covers scrolled down",

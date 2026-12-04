@@ -51,11 +51,17 @@ async def check(http: httpx.AsyncClient) -> str:
     where = source()
     if not where or not uv():
         return ""
-    try:
-        r = await http.get(f"https://raw.githubusercontent.com/{where[0]}/{where[1]}/spot/__init__.py", timeout=10)
-    except httpx.HTTPError:
-        return ""
-    return newer(r.text) if r.status_code == 200 else ""
+    # the API is cached for a minute, raw files for five; raw when the API says no (60 asks an hour)
+    for url, headers in ((f"https://api.github.com/repos/{where[0]}/contents/spot/__init__.py?ref={where[1]}",
+                          {"Accept": "application/vnd.github.raw"}),
+                         (f"https://raw.githubusercontent.com/{where[0]}/{where[1]}/spot/__init__.py", {})):
+        try:
+            r = await http.get(url, headers=headers, timeout=10)
+        except httpx.HTTPError:
+            continue
+        if r.status_code == 200:
+            return newer(r.text)
+    return ""
 
 
 def install() -> bool:

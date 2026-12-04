@@ -50,7 +50,8 @@ async def test_check(monkeypatch, status, found):
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(answer)) as http:
         assert await real_check(http) == found
-    assert asked == ["https://raw.githubusercontent.com/a/b/master/spot/__init__.py"]
+    api = "https://api.github.com/repos/a/b/contents/spot/__init__.py?ref=master"
+    assert asked == ([api] if status == 200 else [api, "https://raw.githubusercontent.com/a/b/master/spot/__init__.py"])
 
 
 async def test_u_leaves_the_music_alone(monkeypatch):
