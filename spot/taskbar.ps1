@@ -45,10 +45,12 @@ public static class SpotBar {
         return r.Left <= m.Monitor.Left && r.Top <= m.Monitor.Top && r.Right >= m.Monitor.Right && r.Bottom >= m.Monitor.Bottom;
     }
 
-    public static void ToggleFull(IntPtr hwnd) {          // what F11 does in Windows Terminal
+    public static bool ToggleFull(IntPtr hwnd) {          // what F11 does in Windows Terminal
         SetForegroundWindow(hwnd);
+        if (GetForegroundWindow() != hwnd) return false;  // F11 would go to another window: never
         keybd_event(0x7A, 0, 0, UIntPtr.Zero);
         keybd_event(0x7A, 0, 2, UIntPtr.Zero);            // KEYEVENTF_KEYUP
+        return true;
     }
     [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr hwnd, uint msg, IntPtr w, IntPtr l);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
@@ -107,8 +109,7 @@ try {
     while ($null -ne ($line = [Console]::In.ReadLine())) {
         $want = $line -eq 'full 1'
         if ($line -like 'full *' -and ($want -ne [SpotBar]::IsFull($hwnd)) -and ($want -or $made)) {
-            [SpotBar]::ToggleFull($hwnd)
-            $made = $want
+            if ([SpotBar]::ToggleFull($hwnd)) { $made = $want }
         } elseif ($line -eq 'full 0') { $made = $false }
     }
 } finally {
