@@ -43,6 +43,7 @@ SECTIONS: list[tuple[str, list[tuple[str, str, str]]]] = [
         ("b", "Lyrics mode: big or normal letters", "b"),
         ("x", "Visuals: a pane of live pictures that move with the music (x again or Esc hides it)", "x"),
         ("X", "Visuals on the whole screen (X again or Esc: back to the pane)", "X"),
+        ("Z", "Zine: the album's cover in the cover style (c) and its Spotify Code, two images to print", "Z"),
         ("c", "How covers are drawn: blocks, pixels, ascii, dots", "c"),
         ("t", "Colors from the cover, or the usual ones", "t"),
         ("m", "Small covers in lists: some, all or none", "m"),

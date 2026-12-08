@@ -18,7 +18,7 @@ from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.widgets import DataTable, Input, OptionList, Static
 
-from spot import __version__, auth, changelog, cover, env, lyrics, minis, palette, player, reel, resolve, settings, share, sharing, shot, taskbar, theme, update, visuals
+from spot import __version__, auth, changelog, cover, env, lyrics, minis, palette, player, reel, resolve, settings, share, sharing, shot, taskbar, theme, update, visuals, zine
 from spot.api import Api, SpotifyError
 from spot.details import Details, image_url
 from spot.pagehead import PageHeader
@@ -103,6 +103,7 @@ class SpotApp(App):
         Binding("b", "big_lyrics", "big lyrics"),
         Binding("t", "cover_colors", "colors from the cover"),
         Binding("y", "share", "share"),
+        Binding("Z", "zine", show=False),
         Binding("Y", "share('image window')", "copy window", show=False),
         Binding("0", "pane('nowplaying')", show=False),
         Binding("1", "pane('library')", show=False),
@@ -1032,6 +1033,46 @@ class SpotApp(App):
         """Header of an album / artist / playlist page."""
         img = await cover.fetch(image_url(Item("album", title, data=data)), self.http)
         return {"image": img, "title": title, "lines": lines}
+
+    # ── Zine ───────────────────────────────────────────────────
+    async def zine_album(self) -> dict | None:
+        """The album page shown, the album selected, or the album of the song playing."""
+        origin: Item | None = self.view.get("origin")
+        if origin is not None and origin.kind == "album" and origin.uri:
+            return origin.data or {"uri": origin.uri, "name": origin.name}
+        selected = self.query_one(Items).selected_item()
+        if selected is not None and selected.kind == "album" and selected.uri:
+            return selected.data or {"uri": selected.uri, "name": selected.name}
+        if self.current_track:
+            try:
+                return (await self.api.track(self.current_track)).get("album")
+            except SpotifyError:
+                return None
+        return None
+
+    @work(exclusive=True, group="zine")
+    async def action_zine(self) -> None:
+        """Z: the album's cover in spot's style and its Spotify Code, two images for a zine page."""
+        album = await self.zine_album()
+        if not album or not album.get("uri"):
+            self.notify("Open an album first (o on a song, or search for it)", severity="warning")
+            return
+        name = album.get("name", "")
+        artist = ", ".join(a.get("name", "") for a in album.get("artists", []))
+        self.notify(f"Making the zine images of {clean(name)}…", timeout=3)
+        try:
+            img = await cover.fetch(image_url(Item("album", name, data=album)), self.http)
+            code = await zine.code_image(album["uri"], self.http)
+        except httpx.HTTPError:
+            self.notify("Could not get the cover or the Spotify Code. Is the internet on?", severity="error")
+            return
+        art = zine.cover_image(img, self.np.cover_style, dict(self.np.pal))
+        saved = []
+        for what, picture in (("cover", art), ("code", code)):
+            _, where = await asyncio.to_thread(share._keep, zine.file_name(artist, name, what), zine.save_png(picture))
+            saved.append(where)
+        self.notify(f"Saved in {saved[0]}\nand {saved[1]}\n(c changes the cover's style)",
+                    title=f"Zine: {clean(name)}", timeout=10)
 
     # ── Details and album ──────────────────────────────────────
     def action_details(self) -> None:

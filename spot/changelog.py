@@ -1,6 +1,9 @@
 """What changed in every version, newest first. Shown with w; a test checks the newest is __version__."""
 
 CHANGES = [
+    ("0.8.0", "2026-12-09", [
+        "Z on an album: its cover in spot's style and its Spotify Code, two images for a zine (A4 in 8 pages, 300 dpi)",
+    ]),
     ("0.7.3", "2026-12-04", [
         "u sees a new version about a minute after it is out, not five",
         "X: the visuals go full screen, the terminal too (like F11); X again or Esc gives the window back",
