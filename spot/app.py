@@ -1068,7 +1068,7 @@ class SpotApp(App):
             return
         art = zine.cover_image(img, self.np.cover_style, dict(self.np.pal))
         saved = []
-        for what, picture in (("cover", art), ("code", code)):
+        for what, picture in ((f"cover {self.np.cover_style}", art), ("code", code)):   # a cover per style
             _, where = await asyncio.to_thread(share._keep, zine.file_name(artist, name, what), zine.save_png(picture))
             saved.append(where)
         self.notify(f"Saved in {saved[0]}\nand {saved[1]}\n(c changes the cover's style)",

@@ -35,6 +35,6 @@ async def test_z_saves_the_cover_and_the_code(monkeypatch, tmp_path):
         await pilot.press("Z")                 # no album page: the album of the song playing
         await until(pilot, lambda: len(kept) == 2)
     assert asked == ["spotify:album:al1"]
-    sizes = {name.rsplit(" ", 1)[1]: img.size for name, img in kept.items()}
-    assert sizes == {"cover.png": (zine.PAGE, zine.PAGE), "code.png": zine.CODE}
+    sizes = {name.split(" - ", 1)[1]: img.size for name, img in kept.items()}
+    assert sizes == {"Album cover halfblocks.png": (zine.PAGE, zine.PAGE), "Album code.png": zine.CODE}
     assert all(round(img.info["dpi"][0]) == zine.DPI for img in kept.values())

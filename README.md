@@ -112,7 +112,7 @@ quit. Quitting with `q`, or closing the terminal, pauses the music.
 | `t` | Take the colors of the app from the cover, or from the theme |
 | `m` | Miniature covers: albums, artists and playlists / tracks too / off |
 | `y` | Share, from a short menu: an image or a video of the player (1080x1920, for stories), with or without the lyrics, or of the whole window. Videos have the sound and last 20 s, 15 s, or until `y` is pressed again (at most 60 s); the time and lyrics move on in them. The visuals go behind the player in videos, and in images while they are showing. Saved in `Pictures/spot` and copied (videos as a file, on Windows) |
-| `Z` | Zine: on an album page (or the album selected, or the one playing), saves its cover drawn in the cover style (`c`) and its Spotify Code, as two 300 dpi PNGs sized for an A4 sheet folded into 8 pages. Scan the code with the camera in the Spotify app |
+| `Z` | Zine: on an album page (or the album selected, or the one playing), saves its cover drawn in the cover style (`c`; one file per style, so they can be compared) and its Spotify Code, as two 300 dpi PNGs sized for an A4 sheet folded into 8 pages. Scan the code with the camera in the Spotify app |
 | `Y` | An image of the whole window, without the menu |
 | `w` | What's new: what changed in every version |
 | `u` | Update spot and restart it, without stopping the music |

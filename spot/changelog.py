@@ -1,6 +1,9 @@
 """What changed in every version, newest first. Shown with w; a test checks the newest is __version__."""
 
 CHANGES = [
+    ("0.8.1", "2026-12-09", [
+        "Z: the cover's file name says its style, so covers in different styles are kept side by side",
+    ]),
     ("0.8.0", "2026-12-09", [
         "Z on an album: its cover in spot's style and its Spotify Code, two images for a zine (A4 in 8 pages, 300 dpi)",
     ]),
