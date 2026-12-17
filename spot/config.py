@@ -33,6 +33,7 @@ else:
 TOKEN_FILE = STATE_DIR / "token.json"
 PID_FILE = STATE_DIR / "spot.pid"
 LAST_CONTEXT = STATE_DIR / "last_context.json"   # what spot last started playing
+COLORS_FILE = STATE_DIR / "colors.json"   # the colors on screen now, for other programs to match
 THEME_FILE = CONFIG_DIR / "theme.json"   # written by theme-set
 COVER_CACHE = CACHE_DIR / "covers"
 

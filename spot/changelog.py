@@ -1,6 +1,9 @@
 """What changed in every version, newest first. Shown with w; a test checks the newest is __version__."""
 
 CHANGES = [
+    ("0.8.2", "2026-12-17", [
+        "spot shares the colors on screen (colors.json in its state folder), so a status bar can take the album's colors too",
+    ]),
     ("0.8.1", "2026-12-09", [
         "Z: the cover's file name says its style, so covers in different styles are kept side by side",
     ]),

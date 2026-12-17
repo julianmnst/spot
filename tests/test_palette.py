@@ -124,3 +124,17 @@ def test_miniature_keeps_its_two_halves():
 @pytest.mark.parametrize("saved,mode", [(True, "some"), (False, "off"), ("all", "all"), ("x", "some"), (None, "some")])
 def test_miniature_setting(saved, mode):
     assert minis.mode(saved) == mode
+
+
+def test_publish_writes_colors_once(tmp_path, monkeypatch):
+    import json
+
+    from spot import theme
+    target = tmp_path / "colors.json"
+    monkeypatch.setattr(theme, "COLORS_FILE", target)
+    theme.publish({**theme.DEFAULT, "a1": "123456"})
+    data = json.loads(target.read_text(encoding="utf-8"))
+    assert data["a1"] == "123456" and "name" not in data
+    before = target.stat().st_mtime_ns
+    theme.publish({**theme.DEFAULT, "a1": "123456"})
+    assert target.stat().st_mtime_ns == before

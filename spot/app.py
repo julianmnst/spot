@@ -605,6 +605,7 @@ class SpotApp(App):
     def apply_theme(self) -> None:
         colors = self.colors()
         self.np.pal = colors
+        theme.publish(colors)
         self.query_one(Lyrics).accent = "#" + colors["a1"]
         self.register_theme(theme.to_textual(colors))
         self.theme = "spot"

@@ -4,7 +4,7 @@ import json
 
 from textual.theme import Theme
 
-from spot.config import THEME_FILE
+from spot.config import COLORS_FILE, THEME_FILE
 
 # Kanagawa, used until theme-set writes theme.json
 DEFAULT = {
@@ -19,6 +19,20 @@ def load() -> dict:
         return {**DEFAULT, **json.loads(THEME_FILE.read_text(encoding="utf-8"))}
     except (OSError, ValueError):
         return dict(DEFAULT)
+
+
+def publish(colors: dict) -> None:
+    """Write the colors on screen to COLORS_FILE, so a status bar or a prompt can match spot.
+    Only when they change; a reader never sees half a file."""
+    text = json.dumps({k: v for k, v in colors.items() if k != "name"}, sort_keys=True)
+    try:
+        if COLORS_FILE.exists() and COLORS_FILE.read_text(encoding="utf-8") == text:
+            return
+        tmp = COLORS_FILE.with_suffix(".tmp")
+        tmp.write_text(text, encoding="utf-8")
+        tmp.replace(COLORS_FILE)
+    except OSError:
+        pass
 
 
 def mtime() -> float:
