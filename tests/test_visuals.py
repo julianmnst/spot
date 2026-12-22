@@ -10,6 +10,8 @@ from conftest import TRACKS
 from test_app import make, offline, until  # noqa: F401
 
 from spot import env, listen, settings, theme, visuals
+from spot.band import Pose
+from spot.gigs import GIGS, find
 from spot.listen import RATE, Listener
 from spot.panes import Lyrics
 from spot.sound import Analyzer
@@ -436,21 +438,54 @@ async def test_visuals_know_the_line(monkeypatch):
         assert w.line == "first"
 
 
-# ── A scene for one album ──────────────────────────────────────
-@pytest.mark.parametrize("artist, album, title, yes", [
-    ("Arctic Monkeys", "Tranquility Base Hotel & Casino", "Star Treatment", True),
-    ("Arctic Monkeys", "Tranquility Base Hotel + Casino", "Anything", True),
-    ("Arctic Monkeys", "Live at the Royal Albert Hall", "Four Out Of Five - Live", True),
-    ("Arctic Monkeys", "", "The World’s First Ever Monster Truck Front Flip", True),
-    ("Arctic Monkeys", "AM", "Do I Wanna Know?", False),
-    ("Somebody", "Science Fiction", "Science Fiction", False),
-    ("", "", "", False),
+# ── A stage for each album ─────────────────────────────────────
+@pytest.mark.parametrize("artist, album, title, stage", [
+    ("Arctic Monkeys", "Tranquility Base Hotel & Casino", "Star Treatment", "the lounge"),
+    ("Arctic Monkeys", "Tranquility Base Hotel + Casino", "Anything", "the lounge"),
+    ("Arctic Monkeys", "Live at the Royal Albert Hall", "Four Out Of Five - Live", "the lounge"),
+    ("Arctic Monkeys", "", "The World’s First Ever Monster Truck Front Flip", "the lounge"),
+    ("Arctic Monkeys", "AM", "Do I Wanna Know?", "the wave"),
+    ("Arctic Monkeys", "Whatever People Say I Am, That's What I'm Not", "Mardy Bum", "the club"),
+    ("Arctic Monkeys", "Live at the Apollo", "Perhaps Vampires Is A Bit Strong But… (Live)", "the club"),
+    ("Arctic Monkeys", "The Car", "Body Paint", "the car park"),
+    ("The Strokes", "Is This It", "Last Nite", "the cellar"),
+    ("The Strokes", "The Singles - Volume 01", "12:51", "the room"),
+    ("The Strokes", "Comedown Machine", "80's Comedown Machine", "the tape"),
+    ("The Strokes", "Reality Awaits", "Going Shopping", "the prairie"),
+    ("The Last Shadow Puppets", "The Age Of The Understatement", "Calm Like You", "the square"),
+    ("The Last Shadow Puppets, Somebody", "Everything You've Come To Expect (Deluxe Edition)", "Aviation", "the riviera"),
+    ("Arctic Monkeys", "HELP(2)", "Opening Night", None),
+    ("Somebody", "AM", "Science Fiction", None),
+    ("The Strokes", "", "", None),
+    ("", "", "", None),
 ])
-def test_which_songs_have_the_lounge(artist, album, title, yes):
-    assert visuals.Lounge.fits(World(artist=artist, album=album, title=title)) is yes
+def test_which_stage_a_song_gets(artist, album, title, stage):
+    found = find(artist, album, title)
+    assert (found.name if found else None) == stage
+    assert visuals.Band.fits(World(artist=artist, album=album, title=title)) is (stage is not None)
 
 
-def test_lounge_is_only_offered_with_its_songs():
+def test_stages_do_not_share_songs():
+    assert len({g.name for g in GIGS}) == len(GIGS) == 16
+    songs = [(g.artist, t) for g in GIGS for t in g.titles]
+    assert len(songs) == len(set(songs)) and all(t for _, t in songs)
+
+
+@pytest.mark.parametrize("gig", GIGS, ids=lambda g: g.name)
+def test_every_stage_paints(gig):
+    rng = np.random.default_rng(3)
+    quiet = gig.paint(Pose())
+    assert quiet.size == (320, 180)
+    for i in range(12):                                   # any sound, at any time
+        a = rng.random(9)
+        loud = gig.paint(Pose(time=i * 37.7, sway=a[0], kick=a[1], snare=a[2], hat=a[3], sing=i % 2 == 0, keys=a[4], strum=a[5],
+                              pluck=a[6], chord=i, level=a[7], bass=a[8], energy=i / 11, beats=i * 5, lit=i % 3 > 0, light=i / 11,
+                              bands=rng.random(32), wave=rng.uniform(-1, 1, 256)))
+    assert (np.asarray(loud) != np.asarray(quiet)).mean() > 0.02
+    assert all(0 <= x <= 320 and 0 <= y <= 180 for x, y in gig.shots.values())
+
+
+def test_band_is_only_offered_with_its_songs():
     stage = Stage(Deaf())
     names = [s.name for s in stage.scenes]
     w = stage.world
@@ -468,14 +503,14 @@ def test_lounge_is_only_offered_with_its_songs():
         return seen
 
     play_song(False)
-    assert around() == set(names) - {"lounge"}
+    assert around() == set(names) - {"band"}
     stage.load({"visual": "cover"})
     play_song(True)
     assert stage.scene.name == "cover"                    # possible, not forced
-    while stage.scene.name != "lounge":
+    while stage.scene.name != "band":
         stage.action_move(1)
     saved = stage.saved()
-    assert saved["visual_special"] is True and saved["visual"] != "lounge"
+    assert saved["visual_special"] is True and saved["visual"] != "band"
     play_song(False)
     assert stage.scene.name == saved["visual"]
     again = Stage(Deaf())
@@ -483,9 +518,9 @@ def test_lounge_is_only_offered_with_its_songs():
     again.world = w
     play_song(True)
     again.settle()
-    assert stage.scene.name == again.scene.name == "lounge"
+    assert stage.scene.name == again.scene.name == "band"
     stage.action_move(1)                                  # left by choice
-    assert stage.scene.name != "lounge" and not stage.special
+    assert stage.scene.name != "band" and not stage.special
     stage.action_mode()
     picked = set()
     for _ in range(80):
@@ -493,11 +528,11 @@ def test_lounge_is_only_offered_with_its_songs():
         picked.add(stage.scene.name)
     assert picked == set(names)
     play_song(False)
-    assert stage.scene.name != "lounge"
+    assert stage.scene.name != "band"
 
 
-def test_lounge_follows_the_music():
-    scene, w = visuals.Lounge(), World(knobs=visuals.defaults("lounge"), playing=False)
+def test_band_follows_the_music():
+    scene, w = visuals.Band(), World(knobs=visuals.defaults("band"), playing=False)
     still = scene.frame(w, 48, 183, 2, 1, 0.1).copy()
     assert still.std() > 0.05
     assert np.array_equal(still, scene.frame(w, 48, 183, 2, 1, 0.1))
@@ -509,4 +544,14 @@ def test_lounge_follows_the_music():
         w.sound.kicks += 1
         scene.frame(w, 10, 40, 2, 1, 0.2)
         shots.add(scene.shot)
-    assert shots == set(visuals.Lounge.SHOTS)
+    assert shots == set(scene.gig.shots)
+
+
+def test_another_album_another_stage():
+    scene, w = visuals.Band(), World(knobs=visuals.defaults("band"), artist="The Strokes", album="Angles", title="Games")
+    scene.frame(w, 48, 183, 2, 1, 0.1)
+    assert scene.gig.name == "the angles" and scene.label(w) == "band: the angles"
+    scene.shot = "drums"
+    w.album, w.title = "Room On Fire", "Reptilia"
+    scene.frame(w, 48, 183, 2, 1, 0.01)
+    assert scene.gig.name == "the room" and scene.shot == "room"

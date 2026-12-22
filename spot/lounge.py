@@ -1,66 +1,31 @@
-"""A band in a lounge on the moon, in pixel art: 320 x 180, drawn again for every frame.
-
-`paint()` only draws; what everybody is doing comes in a `Pose` (the scene in visuals.py
-fills it from the sound).
-"""
+"""A lounge on the moon: the stage of Tranquility Base Hotel & Casino."""
 
 import functools
 import math
 import random
-from dataclasses import dataclass
 
 import numpy as np
 from PIL import Image, ImageDraw
 
-W, H = 320, 180
-TAU = math.tau
+from spot.band import (AMBER, BAYER, BLACK, CREAM, GOLD, RUST, SKIN, TAU, H, Lights, Look, Pose, W, X, Y, drummer,
+                       expose, head, limb, player, text_width, write)
+
 EARTH_STEPS = 240
 
-BLACK = (18, 12, 16)
 WOOD = [(58, 30, 22), (72, 38, 26), (88, 48, 30), (104, 60, 36)]
-CREAM, GOLD, AMBER, RUST = (240, 218, 172), (226, 160, 62), (255, 200, 104), (168, 74, 36)
-SKIN, SKIN_DARK, HAIR = (222, 164, 122), (178, 116, 84), (44, 26, 22)
 TAN, TAN_DARK, WINE = (190, 146, 96), (146, 104, 68), (120, 38, 36)
-METAL, SHADOW, NIGHT = (130, 120, 110), (56, 26, 22), (10, 10, 24)
+SHADOW, NIGHT = (56, 26, 22), (10, 10, 24)
 WINDOW = (62, 30, 258, 100)
 LAMPS = (45, 157, 274)
 
-GLYPHS = {
-    "T": "11111 00100 00100 00100 00100 00100 00100", "R": "11110 10001 10001 11110 10100 10010 10001",
-    "A": "01110 10001 10001 11111 10001 10001 10001", "N": "10001 11001 10101 10101 10011 10001 10001",
-    "Q": "01110 10001 10001 10001 10101 10010 01101", "U": "10001 10001 10001 10001 10001 10001 01110",
-    "I": "111 010 010 010 010 010 111", "L": "10000 10000 10000 10000 10000 10000 11111",
-    "Y": "10001 10001 01010 00100 00100 00100 00100", "B": "11110 10001 10001 11110 10001 10001 11110",
-    "S": "01111 10000 10000 01110 00001 00001 11110", "E": "11111 10000 10000 11110 10000 10000 11111",
-    " ": "000 000 000 000 000 000 000",
-}
 SIGN = "TRANQUILITY BASE"
-
-
-@dataclass
-class Pose:
-    """What everybody is doing. From 0 to 1, but for the ones that say otherwise."""
-    time: float = 0.0          # seconds of music: reels, Earth, smoke
-    sway: float = 0.0          # turns
-    kick: float = 0.0
-    snare: float = 0.0
-    hat: float = 0.0
-    sing: bool = False
-    keys: float = 0.0          # how hard the piano is played
-    strum: float = 0.0
-    pluck: float = 0.0
-    chord: int = 0             # where on the neck the hands are
-    level: float = 0.0         # the needles of the tape machine
-    bass: float = 0.0
-    beats: int = 0             # the bulbs of the sign run with them
-    lit: bool = True           # the sign
-    light: float = 0.6
-    glow: float = 1.0          # 1: as drawn
+SINGER = Look((44, 26, 22), "long")
+DRUMS = Look((58, 36, 26), top=WINE)
+GUITAR = Look((70, 44, 30), "beard", (70, 84, 92), (48, 58, 68))
+BASS = Look(top=(132, 84, 44), dark=(96, 58, 34), shirt=(60, 40, 40))
 
 
 # ── What does not move ─────────────────────────────────────────
-_BAYER = np.tile(np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]], np.float32) / 16, (H // 4, W // 4))
-_Y, _X = np.mgrid[0:H, 0:W].astype(np.float32)
 _rng = random.Random(9)
 _STARS = [(_rng.randint(63, 257), _rng.randint(31, 80), _rng.uniform(0, TAU), _rng.uniform(0.6, 2)) for _ in range(75)]
 _CRATERS = [(_rng.randint(66, 250), _rng.randint(86, 98), _rng.randint(2, 7)) for _ in range(16)]
@@ -130,137 +95,23 @@ def _earth(step: int) -> Image.Image:
     cloud = np.sin(4 * u + dy * 1.1 - turn) + np.cos(dy * 0.7)
     c = np.where((land > 0.65)[..., None], (92, 140, 82), (48, 104, 168))
     c = np.where((cloud > 1.25)[..., None], (226, 232, 232), c)
-    night = (dx * 0.7 + dy * 0.5) / R + _BAYER[:31, :31] * 0.5 > 0.62
+    night = (dx * 0.7 + dy * 0.5) / R + BAYER[:31, :31] * 0.5 > 0.62
     c = np.where(night[..., None], c * 0.32, c)
     return Image.fromarray(np.dstack([c, inside * 255]).astype(np.uint8), "RGBA")
 
 
 @functools.lru_cache(40)
 def _lights(level: int, swing: int) -> tuple[np.ndarray, np.ndarray]:
-    """The light of the room as (what is left of the picture, what is added to it)."""
-    keep, add = np.ones((H, W, 1), np.float32), np.zeros((H, W, 3), np.float32)
-
-    def shine(amount: np.ndarray, color: tuple, gain: float) -> None:
-        nonlocal keep, add
-        m = (np.floor(np.clip(amount, 0, 1) * 4 + _BAYER) / 4 * gain)[..., None]       # dithered, in few steps
-        keep, add = keep * (1 - m), add * (1 - m) + np.array(color, np.float32) * m
-
-    power = level / 8
-    down = np.clip((_Y - 22) / 125, 0, 1)
+    lights = Lights()
     for i, (x0, x1, color) in enumerate(((95, 58, AMBER), (160, 160, (255, 150, 90)), (225, 232, AMBER))):
-        x1 += swing * (1, -1, 1)[i]
-        beam = np.clip(1 - np.abs(_X - x0 - (x1 - x0) * down) / (3 + 30 * down), 0, 1)
-        shine(beam * (_Y > 22) * (_Y < 150) * (0.95 - 0.4 * down) * power, color, 0.42)
-        shine((1 - ((_X - x1) / 42) ** 2 - ((_Y - 147) / 8) ** 2) * power * 1.2, color, 0.36)
-    shine((np.abs(_X - 160) - 105) / 75, (14, 8, 14), 0.55)
+        lights.beam(x0, x1 + swing * (1, -1, 1)[i], color, level / 8)
+    lights.edges((14, 8, 14))
     for x in LAMPS:
-        shine((1 - np.hypot(_X - x, (_Y - 166) * 1.3) / 24) * 0.7, AMBER, 0.3)
-    return keep, add
+        lights.shine((1 - np.hypot(X - x, (Y - 166) * 1.3) / 24) * 0.7, AMBER, 0.3)
+    return lights.keep, lights.add
 
 
 # ── The band ───────────────────────────────────────────────────
-def _head(d, x: float, y: float, hair: tuple, style: str, right: bool = True) -> None:
-    """9 x 11; x, y: its top left corner."""
-    d.rectangle((x + 1, y + 1, x + 8, y + 9), SKIN)
-    d.rectangle((x + 3, y + 10, x + 6, y + 12), SKIN_DARK)
-    side = x + 1 if right else x + 7
-    d.line((side, y + 3, side, y + 9), SKIN_DARK)
-    eyes = (x + 4, x + 7) if right else (x + 2, x + 5)
-    for e in eyes:
-        d.point((e, y + 5), BLACK)
-    d.point((eyes[1] + 1 if right else eyes[0] - 1, y + 6), SKIN_DARK)
-    d.rectangle((x + 1, y - 1, x + 8, y + 2), hair)
-    d.line((x + 2, y - 2, x + 7, y - 2), hair)
-    if style == "long":
-        d.rectangle((x - 1, y, x + 1, y + 11), hair)
-        d.line((x + 2, y, x + 6, y - 1), (92, 56, 40))
-        d.line((x + 5, y + 7, x + 7, y + 7), (120, 78, 58))
-        d.line((x + 5, y + 8, x + 7, y + 8), (150, 70, 60))
-        d.rectangle((x + 5, y + 9, x + 7, y + 10), hair)
-    elif style == "beard":
-        d.rectangle((x + 1, y + 7, x + 8, y + 10), hair)
-        d.line((x + 4, y + 8, x + 6, y + 8), (160, 84, 66))
-    else:
-        d.line((x + 4, y + 8, x + 6, y + 8), (150, 70, 60))
-        d.line((x, y, x, y + 4), hair)
-        d.line((x + 9, y, x + 9, y + 4), hair)
-
-
-def _limb(d, points: list, color: tuple, width: int = 3) -> None:
-    d.line(points, color, width, joint="curve")
-    for x, y in points[1:-1]:
-        d.ellipse((x - 1, y - 1, x + 1, y + 1), color)
-
-
-def _hand(d, x: float, y: float) -> None:
-    d.rectangle((x - 1, y - 1, x + 2, y + 2), SKIN)
-
-
-def _drummer(d, p: Pose) -> None:
-    d.rectangle((122, 112, 198, 124), (62, 28, 26))
-    d.rectangle((122, 112, 198, 113), GOLD)
-    x, y = 155, 70 + round(p.kick * 1.4)
-    d.rectangle((x - 3, y + 12, x + 12, y + 32), WINE)
-    d.polygon([(x + 2, y + 12), (x + 7, y + 12), (x + 5, y + 19)], CREAM)
-    _head(d, x, y, (58, 36, 26), "short")
-    left, right = 90 - (1 - p.hat) * 6, 97 - (1 - p.snare) * 9         # up until they hit
-    _limb(d, [(x - 3, y + 15), (x - 10, y + 22), (x - 14, left)], WINE)
-    d.line((x - 14, left, x - 23, 92 - (1 - p.hat) * 9), CREAM)
-    _limb(d, [(x + 12, y + 15), (x + 19, y + 23), (x + 18, right)], WINE)
-    d.line((x + 18, right, x + 10, 99 - (1 - p.snare) * 9), CREAM)
-    for hx, hy in ((x - 14, left), (x + 18, right)):
-        d.rectangle((hx - 1, hy - 1, hx + 1, hy + 1), SKIN)
-    d.line((131, 95, 131, 112), METAL)
-    d.line((189, 82, 189, 112), METAL)
-    shut = round(p.hat)
-    d.line((123, 94 + shut, 139, 94 + shut), GOLD)
-    d.line((123, 96, 139, 96), RUST)
-    ring = math.sin(p.time * 30) * 2.2 * p.snare
-    d.line((180, 82 - ring, 198, 80 + ring), GOLD, 2)
-    for a in (143, 166):
-        d.rectangle((a, 95, a + 13, 104), RUST)
-        d.rectangle((a, 95, a + 13, 96), CREAM)
-        d.line((a, 104, a + 13, 104), GOLD)
-    k = round(p.kick * 1.4)
-    d.ellipse((147 - k, 97 - k, 174 + k, 123), GOLD)
-    d.ellipse((149 - k, 99 - k, 172 + k, 121), CREAM)
-    d.ellipse((155, 105, 166, 116), AMBER if k else RUST)
-    d.ellipse((158, 108, 163, 113), AMBER)
-    d.rectangle((180, 101, 194, 115), RUST)
-    d.rectangle((180, 101, 194, 102), CREAM)
-
-
-def _player(d, p: Pose, x: int, look: tuple, suit: tuple, dark: tuple, shirt: tuple, wood: tuple, bass: bool) -> None:
-    """Standing, with a guitar or a bass."""
-    X, y = x + round(1.6 * math.sin(TAU * p.sway + bass)), 88 + round(p.kick * 0.9)
-    d.ellipse((x - 13, 146, x + 15, 150), SHADOW)
-    for side, color in ((-4, dark), (4, suit)):
-        d.line([(X + side, y + 31), (x + side * 1.5, 146)], color, 6)
-        d.rectangle((x + side * 1.5 - 3, 146, x + side * 1.5 + 4, 148), BLACK)
-    d.polygon([(X - 8, y + 13), (X + 8, y + 13), (X + 7, y + 34), (X - 7, y + 34)], suit)
-    d.line((X - 7, y + 15, X - 6, y + 33), dark, 2)
-    d.polygon([(X - 3, y + 12), (X + 3, y + 12), (X, y + 21)], shirt)
-    d.line((X - 4, y + 12, X, y + 22), dark)
-    d.line((X + 4, y + 12, X, y + 22), dark)
-    _head(d, X - 5, y + round(p.snare if bass else p.kick), *look, right=False)
-    gx, gy, neck = X - 4, y + 27, 30 if bass else 26
-    d.line((X - 7, y + 13, X + 8, y + 24), BLACK)
-    d.ellipse((gx - 9, gy - 5, gx + 3, gy + 7), wood)
-    d.ellipse((gx - 1, gy - 6, gx + 8, gy + 4), wood)
-    d.arc((gx - 9, gy - 5, gx + 3, gy + 7), 60, 200, BLACK)
-    d.line((gx + 3, gy - 1, gx + neck, gy - 13), (206, 158, 100), 2)
-    d.rectangle((gx + neck - 1, gy - 15, gx + neck + 4, gy - 13), wood)
-    d.line((gx - 6, gy + 2, gx + neck, gy - 14), CREAM)
-    d.rectangle((gx, gy - 2, gx + 2, gy + 2), BLACK)
-    pick = round(3 * p.pluck - 1 if bass else 5 * p.strum - 2)
-    _limb(d, [(X - 8, y + 15), (X - 13, y + 24), (gx, gy + pick)], suit, 4)
-    _hand(d, gx, gy + pick)
-    at = (0.55, 0.68, 0.6, 0.78)[(p.chord + bass) % 4]
-    hx, hy = gx + neck * at, gy - 13 * at
-    _limb(d, [(X + 8, y + 15), (X + 13, y + 24), (hx, hy + 2)], suit, 4)
-    _hand(d, hx, hy)
-
-
 def _singer(d, p: Pose) -> None:
     """At the grand piano, with the microphone, a drink and a cigarette."""
     d.ellipse((36, 146, 136, 152), SHADOW)
@@ -275,9 +126,8 @@ def _singer(d, p: Pose) -> None:
     d.polygon([(x + 5, y + 12), (x + 10, y + 13), (x + 10, y + 24)], CREAM)
     d.line((x + 5, y + 13, x + 10, y + 25), TAN_DARK)
     top = y + round(p.kick * 0.9)
-    _head(d, x + 1, top, HAIR, "long")
-    if p.sing:
-        d.rectangle((x + 7, top + 8, x + 8, top + 9), (90, 30, 32))
+    head(d, x + 1, top, SINGER, sing=p.sing)
+    d.rectangle((x + 6, top + 9, x + 8, top + 10), SINGER.hair)        # a goatee
     body, edge = (30, 20, 26), (92, 62, 58)
     d.polygon([(84, 117), (124, 117), (132, 90), (126, 88)], body)
     d.line((84, 117, 126, 88), edge)
@@ -296,7 +146,7 @@ def _singer(d, p: Pose) -> None:
     d.line((99, 143, 105, 143), GOLD)
     hx = 71 + round(2 * math.sin(p.time * 5) * min(1, p.keys * 2))
     hy = 118 - round(2 * p.keys * abs(math.sin(p.time * 9)))
-    _limb(d, [(x + 5, y + 17), (x + 9, y + 29), (hx - 1, hy)], TAN, 4)
+    limb(d, [(x + 5, y + 17), (x + 9, y + 29), (hx - 1, hy)], TAN, 4)
     d.rectangle((hx - 1, hy - 1, hx + 3, hy + 1), SKIN)
     d.line([(88, 148), (88, 92), (62, 100)], (150, 140, 130))
     d.rectangle((59, 99, 62, 101), CREAM)
@@ -309,7 +159,7 @@ def _singer(d, p: Pose) -> None:
     for i in range(26):
         q = i / 26
         sx = round(106 + q * 5 * math.sin(q * 9 - p.time * 2))
-        if _BAYER[i % 4, sx % 4] > q * 0.8:
+        if BAYER[i % 4, sx % 4] > q * 0.8:
             d.point((sx, 114 - i), (150, 126, 116))
 
 
@@ -371,15 +221,11 @@ def _outside(p: Pose) -> Image.Image:
 
 
 def _sign(d, p: Pose) -> None:
-    glyphs = [GLYPHS[c].split() for c in SIGN]
-    wide = sum(len(g[0]) + 2 for g in glyphs) - 2
+    wide = text_width(SIGN)
     left = (W - wide) // 2
     d.rounded_rectangle((left - 10, 3, left + wide + 9, 20), 4, (74, 22, 26), GOLD)
-    for off, color in ((1, (110, 40, 30)), (0, AMBER if p.lit else RUST)):
-        x = left + off
-        for g in glyphs:
-            d.point([(x + i, 8 + off + j) for j, row in enumerate(g) for i, bit in enumerate(row) if bit == "1"], color)
-            x += len(g[0]) + 2
+    write(d, left + 1, 9, SIGN, (110, 40, 30))
+    write(d, left, 8, SIGN, AMBER if p.lit else RUST)
     bulbs = [(x, 3) for x in range(left - 6, left + wide + 8, 5)] + [(x, 20) for x in range(left + wide + 4, left - 10, -5)]
     for i, at in enumerate(bulbs):
         d.point(at, (255, 246, 206) if (i + p.beats) % 3 == 0 else RUST)
@@ -416,13 +262,11 @@ def paint(p: Pose) -> Image.Image:
             x = edge + inwards * i
             d.line((x, 0, x, int(96 - i * 2.6)), ((82, 20, 26), (112, 30, 32), (142, 44, 38))[int((fold + 1) * 1.49)])
         d.line((edge, 97, edge + inwards * 24, 35), GOLD)
-    _drummer(d, p)
+    drummer(d, p, DRUMS)
     _tape(d, p)
     _model(d, p)
-    _player(d, p, 207, ((70, 44, 30), "beard"), (70, 84, 92), (48, 58, 68), CREAM, (176, 48, 36), bass=False)
-    _player(d, p, 248, ((34, 24, 24), "short"), (132, 84, 44), (96, 58, 34), (60, 40, 40), (224, 190, 120), bass=True)
+    player(d, p, 207, GUITAR)
+    player(d, p, 248, BASS, "bass", (224, 190, 120))
     _singer(d, p)
     _front(d, p)
-    keep, add = _lights(round(min(1.0, max(0.0, p.light)) * 8), round(4 * math.sin(p.time * 0.7)))
-    lit = (np.asarray(im, np.float32) * keep + add) * p.glow
-    return Image.fromarray(np.minimum(lit, 255).astype(np.uint8))
+    return expose(im, _lights(round(min(1.0, max(0.0, p.light)) * 8), round(4 * math.sin(p.time * 0.7))), p.glow)

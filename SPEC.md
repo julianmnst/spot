@@ -73,8 +73,10 @@ the cover; the song is the seed, and every section of it changes the currents.
 
 A scene can be only for some songs (`Scene.fits`, `special`): it is in the rotation with them and does not exist
 with the rest. In the fixed mode choosing it is remembered apart (`visual_special`), so other songs keep their
-scene. `lounge` is the first: `lounge.py` paints a 320x180 picture from a `Pose`, and the scene moves the pose with
-the sound and cuts a camera between the members, so that small panes show one of them well and not all of them badly.
+scene. `band` is one: `gigs.py` has a stage for each album (`find()` says which one a song gets, by album or by title),
+a function that paints a 320x180 picture from a `Pose`, with the musicians and lights of `band.py`. The scene moves the
+pose with the sound and cuts a camera between the members, so that small panes show one of them well and not all badly.
+A new album is one more function with `@gig(...)`.
 
 `y` (a menu, `sharing.py`) for a video of the player: `reel.py` draws the same scene again on a 54x48 grid (the story's shape) for 15 s,
 keeping only characters and colors, the song's position (the card's time and lyrics follow it) and the

@@ -130,7 +130,7 @@ class Stage(Widget, can_focus=True):
         if not self.showing:
             self.showing = True
             self._run()
-            self.say(f"{self.scene.name}   ←/→ scenes   e knobs   d fixed/random   ? help   esc leave", 4)
+            self.say(f"{self.scene.label(self.world)}   ←/→ scenes   e knobs   d fixed/random   ? help   esc leave", 4)
 
     def stop(self) -> None:
         """The pane is hidden; a video being recorded goes on."""
@@ -285,7 +285,7 @@ class Stage(Widget, can_focus=True):
     def _draw_panel(self, chars, fg, bg) -> None:
         w = self.world
         accent = int(visuals.pack(w.colors[0] * 0.6 + 0.4))
-        lines = [(f" {self.scene.name} · {'random' if self.random else 'fixed'} mode (d)", accent)]
+        lines = [(f" {self.scene.label(w)} · {'random' if self.random else 'fixed'} mode (d)", accent)]
         for i, (name, (least, _, most)) in enumerate(KNOBS.items()):
             value = w.knobs[name]
             if name == "ink":
@@ -321,7 +321,7 @@ class Stage(Widget, can_focus=True):
             self.index = there[(there.index(self.index) + step) % len(there)] if self.index in there else self.home()
             if not self.random:
                 self.keep()
-            self.say(self.scene.name)
+            self.say(self.scene.label(self.world))
         self.changed()
 
     def action_choose(self, step: int) -> None:
@@ -341,13 +341,13 @@ class Stage(Widget, can_focus=True):
             self.say("random: every song, another scene, ink and mirror", 4)
         else:
             self.index = self.home()
-            self.say(f"fixed: {self.scene.name}, as you left it, for every song", 4)
+            self.say(f"fixed: {self.scene.label(self.world)}, as you left it, for every song", 4)
         self.changed()
 
     def action_shuffle(self) -> None:
         if self.random:
             self.roll()
-            self.say(self.scene.name)
+            self.say(self.scene.label(self.world))
             return
         knobs = self.knobs[self.scene.name]
         for name, (least, usual, most) in KNOBS.items():

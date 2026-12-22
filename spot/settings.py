@@ -42,7 +42,7 @@ HEADER = """# spot settings
 # visual_random: true | false (every song, another scene, ink and mirror; d in the visuals)
 # visual: words | cover | currents | page (press x in spot; visual_words and so on
 #   are what was changed in each with e)
-# visual_special: true | false (songs with a scene of their own, like lounge, show it instead)
+# visual_special: true | false (songs with a stage of their own show the scene band instead)
 """
 
 

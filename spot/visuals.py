@@ -6,7 +6,6 @@ which letter goes in each cell). `ink()` turns that into characters.
 
 import math
 import random
-import re
 import zlib
 from dataclasses import dataclass, field
 
@@ -14,9 +13,11 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 from rich.cells import cell_len
 
-from spot import lounge, palette
+from spot import palette
+from spot.band import H, Pose, W
 from spot.big import FONTS
 from spot.cover import ASCII_RAMP
+from spot.gigs import GIGS, find
 from spot.sound import BANDS, Sound
 from spot.textfit import wrap
 
@@ -48,7 +49,7 @@ def defaults(scene: str = "") -> dict:
 def roll(names: list[str], now: str) -> tuple[str, dict]:
     """Random mode: another scene, with its ink and mirror."""
     scene = random.choice([n for n in names if n != now] or names)
-    if scene == "lounge":              # a drawing: only blocks show it well, and a mirror cuts it
+    if scene == "band":              # a drawing: only blocks show it well, and a mirror cuts it
         return scene, {"mirror": 0, "ink": INKS.index("blocks")}
     ink_ = defaults(scene)["ink"] if scene == "page" else random.randrange(len(INKS))    # page: see defaults
     return scene, {"mirror": random.choices([0, 2, 1], [55, 30, 15])[0], "ink": ink_}
@@ -178,6 +179,10 @@ class Scene:
     def fits(cls, w: World) -> bool:
         """Some scenes are only for some songs."""
         return True
+
+    def label(self, w: World) -> str:
+        """Its name, to show."""
+        return self.name
 
     def frame(self, w: World, rows: int, cols: int, down: int, across: int, dt: float) -> np.ndarray:
         shape = (rows * down, cols * across)
@@ -582,36 +587,38 @@ class Page(Scene):
         return np.clip(out, 0, 1)
 
 
-class Lounge(Scene):
-    """A band plays the song in a hotel lounge on the moon: only for the album it comes from.
+class Band(Scene):
+    """The band plays the song, on a stage made for its album: only for the albums of gigs.py.
     Everybody follows the live sound, and a camera cuts from one to another."""
-    name = "lounge"
+    name = "band"
     special = True
     FPS = 20                           # pixel art moves in steps (and the rest of spot needs the time)
-    ARTIST, ALBUM = "arctic monkeys", "tranquility base hotel"
-    # also when they come from a single, a live album or a compilation
-    TITLES = {"star treatment", "one point perspective", "american sports", "tranquility base hotel & casino",
-              "tranquility base hotel + casino", "golden trunks", "four out of five",
-              "the world's first ever monster truck front flip", "science fiction", "she looks like fun", "batphone",
-              "the ultracheese", "anyways"}
-    # name -> the middle of the shot
-    SHOTS = {"room": (160, 80), "singer": (72, 112), "drums": (160, 96), "guitars": (232, 116), "window": (200, 62)}
 
     def __init__(self) -> None:
         super().__init__()
-        self.pose = lounge.Pose()
+        self.pose = Pose()
+        self.gig, self.gig_of = GIGS[-1], None
         self.shot, self.since, self.length = "room", 0.0, 7.0
         self.wait = 0.0
         self.picture: Image.Image | None = None
         self.section = 0
-        self.dark = 0.0                # the sign is off for this long
+        self.dark = 0.0                # the signs are off for this long
 
     @classmethod
     def fits(cls, w: World) -> bool:
-        if cls.ARTIST not in w.artist.casefold():
-            return False
-        title = re.split(r" - | \(", w.title.casefold().replace("’", "'"))[0].strip()
-        return cls.ALBUM in w.album.casefold() or title in cls.TITLES
+        return find(w.artist, w.album, w.title) is not None
+
+    def label(self, w: World) -> str:
+        gig = find(w.artist, w.album, w.title)
+        return f"{self.name}: {gig.name}" if gig else self.name
+
+    def _arrive(self, w: World) -> None:
+        song = (w.artist, w.album, w.title)
+        if song != self.gig_of:
+            self.gig_of, gig = song, find(*song) or self.gig
+            if gig is not self.gig:
+                self.gig, self.picture = gig, None
+                self.shot, self.since = "room", 0.0
 
     def _cut(self, w: World, dt: float) -> None:
         """Another shot, on a hit, when this one has lasted enough or the music changes."""
@@ -620,11 +627,9 @@ class Lounge(Scene):
         changed, self.section = s.section != self.section, s.section
         if not (changed and self.since > 2 or self.since > self.length and (self.hit_kick or self.since > self.length + 2)):
             return
-        odds = {"room": 2 + 4 * s.drop, "singer": 4 if w.line else 2, "drums": 1 + 2 * s.energy, "guitars": 2,
-                "window": 0.4 + 1.5 * s.calm}
-        odds.pop(self.shot)
-        names = list(odds)
-        p = np.array([odds[n] for n in names])
+        odds = {"room": 2 + 4 * s.drop, "singer": 4 if w.line else 2, "drums": 1 + 2 * s.energy, "left": 1, "right": 1.5}
+        names = [n for n in self.gig.shots if n != self.shot]
+        p = np.array([odds.get(n, 0.6 + 1.5 * s.calm) for n in names])        # the rest: the place itself
         self.shot = names[int(self.rng.choice(len(names), p=p / p.sum()))]
         self.since, self.length = 0.0, float(self.rng.uniform(5, 10))
 
@@ -639,7 +644,8 @@ class Lounge(Scene):
             p.time += dt * k["speed"]
             p.sway += dt * k["speed"] * (s.bpm or 90) / 60 / 4       # there and back in a bar
         p.kick, p.snare, p.hat = (min(1.0, v * punch) for v in (s.kick, s.snare, s.hat))
-        p.keys, p.level, p.bass = s.mid, s.level, s.bass
+        p.keys, p.level, p.bass, p.energy = s.mid, s.level, s.bass, s.energy
+        p.bands, p.wave = s.spectrum, s.wave
         p.strum = 0.5 + 0.5 * math.sin(p.time * 9) * min(1.0, s.mid * 1.5)
         p.pluck = s.bass
         words = bool(w.line.strip()) and w.sung < 0.95 and w.playing
@@ -654,31 +660,32 @@ class Lounge(Scene):
     def _view(self, h: int, c: int) -> tuple[int, int, int, int]:
         """What the camera sees. Close shots are cut so that a pixel of the drawing is whole pixels here."""
         seen = max(h, round(c / self.aspect))            # ascii cells are twice as tall
-        most = min(lounge.H, lounge.W / self.aspect)
+        most = min(H, W / self.aspect)
         tall = most if self.shot == "room" else min(most, max(56, seen / max(1, round(seen / 90))))
-        wide = min(lounge.W, max(1, round(tall * self.aspect)))
+        wide = min(W, max(1, round(tall * self.aspect)))
         tall = max(1, round(tall))
-        x, y = self.SHOTS[self.shot]
+        x, y = self.gig.shots[self.shot]
         x += round(6 * math.sin(self.pose.time * 0.25))              # it drifts
         if self.shot == "room" and wide < 200:           # a narrow pane: look from side to side
             x = 160 + round((160 - wide / 2) * math.sin(self.pose.time * 0.3))
-        left = min(lounge.W - wide, max(0, x - wide // 2))
-        top = min(lounge.H - tall, max(0, y - tall // 2))
+        left = min(W - wide, max(0, x - wide // 2))
+        top = min(H - tall, max(0, y - tall // 2))
         return left, top, left + wide, top + tall
 
     def draw(self, w: World, dt: float) -> np.ndarray:
+        self._arrive(w)
         self._cut(w, dt)
         self._act(w, dt)
         self.wait -= dt
         if self.picture is None or self.wait <= 0:
             self.wait = max(0.0, self.wait + 1 / self.FPS)
-            self.picture = lounge.paint(self.pose)
+            self.picture = self.gig.paint(self.pose)
         h, c = self.shape
         seen = self.picture.resize((c, h), Image.BOX, box=self._view(h, c))
         return np.asarray(seen, np.float32) / 255
 
 
-SCENES = [Words, Cover, Currents, Page, Lounge]
+SCENES = [Words, Cover, Currents, Page, Band]
 
 
 # ── Characters ─────────────────────────────────────────────────

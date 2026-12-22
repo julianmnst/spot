@@ -1,6 +1,10 @@
 """What changed in every version, newest first. Shown with w; a test checks the newest is __version__."""
 
 CHANGES = [
+    ("0.10.0", "2026-12-22", [
+        "Visuals: every album of Arctic Monkeys, The Strokes and The Last Shadow Puppets has a stage of its own, 16 in all. "
+        "The scene is called band now (it was lounge): once chosen, it shows with all of them",
+    ]),
     ("0.9.0", "2026-12-22", [
         "Visuals: songs from Arctic Monkeys' Tranquility Base Hotel & Casino get one more scene, lounge: "
         "a pixel-art band that plays them live on the moon. Choose it with the arrows; random mode can pick it too",
