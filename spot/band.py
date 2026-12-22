@@ -1,11 +1,10 @@
 """Pixel-art musicians, and what every stage shares: poses, lights, letters, a crowd.
 
-The stages (gigs.py, lounge.py) are pictures of 320 x 180, drawn again for every frame.
+The stages (gigs.py) are pictures of 320 x 180, drawn again for every frame.
 """
 
 import functools
 import math
-import random
 from dataclasses import dataclass, field, replace  # noqa: F401 (replace: for the stages)
 
 import numpy as np
@@ -13,7 +12,7 @@ from PIL import Image, ImageDraw
 
 W, H = 320, 180
 TAU = math.tau
-BLACK, CREAM, GOLD, AMBER, RUST = (18, 12, 16), (240, 218, 172), (226, 160, 62), (255, 200, 104), (168, 74, 36)
+BLACK, CREAM, GOLD, RUST = (18, 12, 16), (240, 218, 172), (226, 160, 62), (168, 74, 36)
 SKIN, SKIN_DARK, METAL = (222, 164, 122), (178, 116, 84), (130, 120, 110)
 BROWN, DARK, FAIR = (58, 36, 26), (34, 24, 24), (120, 84, 50)       # hair
 
@@ -27,7 +26,7 @@ GLYPHS = {
     "I": "111 010 010 010 010 010 111", "K": "10001 10010 10100 11000 10100 10010 10001",
     "L": "10000 10000 10000 10000 10000 10000 11111", "M": "10001 11011 10101 10101 10001 10001 10001",
     "N": "10001 11001 10101 10101 10011 10001 10001", "O": "01110 10001 10001 10001 10001 10001 01110",
-    "Q": "01110 10001 10001 10001 10101 10010 01101", "R": "11110 10001 10001 11110 10100 10010 10001",
+    "P": "11110 10001 10001 11110 10000 10000 10000", "Q": "01110 10001 10001 10001 10101 10010 01101", "R": "11110 10001 10001 11110 10100 10010 10001",
     "S": "01111 10000 10000 01110 00001 00001 11110", "T": "11111 00100 00100 00100 00100 00100 00100",
     "U": "10001 10001 10001 10001 10001 10001 01110", "W": "10001 10001 10001 10101 10101 11011 10001",
     "X": "10001 10001 01010 00100 01010 10001 10001", "Y": "10001 10001 01010 00100 00100 00100 00100",
@@ -53,7 +52,6 @@ class Pose:
     energy: float = 0.0
     beats: int = 0             # counts
     lit: bool = True           # signs
-    light: float = 0.6
     glow: float = 1.0          # 1: as drawn
     bands: np.ndarray = field(default_factory=lambda: np.zeros(32, np.float32))
     wave: np.ndarray = field(default_factory=lambda: np.zeros(256, np.float32))      # -1 to 1
@@ -71,7 +69,6 @@ class Look:
     tie: tuple | None = None
     coat: bool = False                   # down to the knees
     shades: bool = False
-    hat: tuple | None = None             # a cowboy's
 
 
 # ── Letters ────────────────────────────────────────────────────
@@ -130,9 +127,6 @@ def head(d, x: float, y: float, look: Look, right: bool = True, sing: bool = Fal
         elif style == "curly":
             for i, j in ((-1, 0), (1, -3), (4, -4), (7, -3), (9, 0), (-1, 3), (9, 3)):
                 d.ellipse((x + i - 1, y + j - 1, x + i + 2, y + j + 2), hair)
-    if look.hat:
-        d.line((x - 3, y, x + 12, y), look.hat, 2)
-        d.rectangle((x + 1, y - 5, x + 8, y - 1), look.hat)
         d.line((x + 1, y - 2, x + 8, y - 2), BLACK)
     if sing:
         d.rectangle((min(at(6), at(7)), y + 8, max(at(6), at(7)), y + 9), (90, 30, 32))
@@ -276,57 +270,6 @@ def amp(d, x: int, y: int, wide: int = 24, tall: int = 26, body: tuple = (24, 20
 
 
 # ── Light ──────────────────────────────────────────────────────
-def flames(im: Image.Image, p: Pose, x0: int, x1: int, base: int, tall: float, seed: float = 0) -> None:
-    """Fire between two columns, up from `base`."""
-    top = max(0, int(base - tall * 1.5))
-    x = X[top:base, x0:x1]
-    up = (base - Y[top:base, x0:x1]) / max(1.0, tall)
-    t = p.time * 5 + seed
-    edge = 0.62 + 0.2 * np.sin(x * 0.21 + t * 0.6) + 0.17 * np.sin(x * 0.47 - t * 1.1 + up * 2) + 0.14 * np.sin(x * 0.9 + t * 1.9 + up * 4)
-    heat = (edge - up) * 2.2 + (BAYER[top:base, x0:x1] - 0.5) * 0.35
-    box = np.array(im.crop((x0, top, x1, base)))
-    for over, color in ((0.0, (150, 34, 22)), (0.35, (226, 84, 30)), (0.8, (250, 170, 54)), (1.25, (255, 236, 160))):
-        box[heat > over] = color
-    im.paste(Image.fromarray(box), (x0, top))
-
-
-class Lights:
-    """The light of a stage as (what is left of the picture, what is added to it), dithered."""
-
-    def __init__(self) -> None:
-        self.keep, self.add = np.ones((H, W, 1), np.float32), np.zeros((H, W, 3), np.float32)
-
-    def shine(self, amount: np.ndarray, color: tuple, gain: float) -> None:
-        m = (np.floor(np.clip(amount, 0, 1) * 4 + BAYER) / 4 * gain)[..., None]
-        self.keep, self.add = self.keep * (1 - m), self.add * (1 - m) + np.array(color, np.float32) * m
-
-    def beam(self, x0: float, x1: float, color: tuple, power: float, top: int = 22, gain: float = 0.42) -> None:
-        down = np.clip((Y - top) / (147 - top), 0, 1)
-        ray = np.clip(1 - np.abs(X - x0 - (x1 - x0) * down) / (3 + 30 * down), 0, 1)
-        self.shine(ray * (Y > top) * (Y < 150) * (0.95 - 0.4 * down) * power, color, gain)
-        self.shine((1 - ((X - x1) / 42) ** 2 - ((Y - 147) / 8) ** 2) * power * 1.2, color, gain * 0.86)
-
-    def edges(self, color: tuple, gain: float = 0.55) -> None:
-        self.shine((np.abs(X - 160) - 105) / 75, color, gain)
-
-
-@functools.lru_cache(64)
-def stage_lights(beams: tuple, edge: tuple | None, glows: tuple, level: int, swing: int) -> tuple[np.ndarray, np.ndarray]:
-    lights = Lights()
-    for i, (x0, x1, color) in enumerate(beams):
-        lights.beam(x0, x1 + swing * (1, -1)[i % 2], color, level / 8, top=0)
-    for x, y, r, color in glows:               # a fire, the sun
-        lights.shine((1 - np.hypot(X - x, Y - y) / r) * (0.4 + level / 14), color, 0.34)
-    if edge:
-        lights.edges(edge)
-    return lights.keep, lights.add
-
-
-def expose(im: Image.Image, lights: tuple[np.ndarray, np.ndarray], glow: float) -> Image.Image:
-    lit = (np.asarray(im, np.float32) * lights[0] + lights[1]) * glow
-    return Image.fromarray(np.minimum(lit, 255).astype(np.uint8))
-
-
 def canvas(color: tuple) -> tuple[Image.Image, ImageDraw.ImageDraw]:
     im = Image.new("RGB", (W, H), color)
     return im, ImageDraw.Draw(im)
@@ -337,14 +280,3 @@ def sky(stops: list[tuple[int, tuple]], base: int = H) -> Image.Image:
     ys = [s[0] for s in stops]
     at = np.clip(np.round((Y + (BAYER - 0.5) * 9) / 5) * 5, 0, base)
     return Image.fromarray(np.stack([np.interp(at, ys, [s[1][i] for s in stops]) for i in range(3)], 2).astype(np.uint8))
-
-
-def stars(seed: int, n: int, low: int) -> list[tuple[int, int, float]]:
-    r = random.Random(seed)
-    return [(r.randint(0, W - 1), r.randint(0, low), r.uniform(0, TAU)) for _ in range(n)]
-
-
-def twinkle(d, p: Pose, those: list, color: tuple = (235, 235, 250)) -> None:
-    for x, y, phase in those:
-        v = 0.65 + 0.35 * math.sin(p.time * 1.3 + phase)
-        d.point((x, y), tuple(int(c * v) for c in color))

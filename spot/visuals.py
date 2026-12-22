@@ -588,7 +588,7 @@ class Page(Scene):
 
 
 class Band(Scene):
-    """The band plays the song, on a stage made for its album: only for the albums of gigs.py.
+    """The band plays the song, on the stage of a real show of that album: only for the albums of gigs.py.
     Everybody follows the live sound, and a camera cuts from one to another."""
     name = "band"
     special = True
@@ -654,7 +654,6 @@ class Band(Scene):
             self.dark = 0.5
         self.dark = max(0.0, self.dark - dt)
         p.lit = not self.dark or int(self.dark * 16) % 2 == 0
-        p.light = 0.45 + 0.25 * s.energy + 0.3 * p.kick
         p.glow = k["glow"] / KNOBS["glow"][1]
 
     def _view(self, h: int, c: int) -> tuple[int, int, int, int]:

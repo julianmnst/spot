@@ -1,6 +1,11 @@
 """What changed in every version, newest first. Shown with w; a test checks the newest is __version__."""
 
 CHANGES = [
+    ("0.11.0", "2026-12-22", [
+        "Visuals: the 16 stages of band follow real shows now, one from each album's time: the zigzag towers and neon of "
+        "The Strokes in 2026, the giant A and M of Glastonbury 2013, the hexagon of Tranquility Base... The lights change "
+        "with the song, and walls of lamps move with its sound",
+    ]),
     ("0.10.0", "2026-12-22", [
         "Visuals: every album of Arctic Monkeys, The Strokes and The Last Shadow Puppets has a stage of its own, 16 in all. "
         "The scene is called band now (it was lounge): once chosen, it shows with all of them",

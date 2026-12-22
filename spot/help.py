@@ -49,7 +49,7 @@ SECTIONS: list[tuple[str, list[tuple[str, str, str]]]] = [
         ("m", "Small covers in lists: some, all or none", "m"),
     ]),
     ("In the visuals", [
-        ("← →", "Scene: words, cover, currents, page (and band, on a stage for each album of Arctic Monkeys, The Strokes and The Last Shadow Puppets)", "left right"),
+        ("← →", "Scene: words, cover, currents, page (and band, on a real stage for each album of Arctic Monkeys, The Strokes and The Last Shadow Puppets)", "left right"),
         ("e", "Knobs: open or close them", "e"),
         ("↑ ↓  ← →", "With the knobs open: choose one, and change it", "up down left right"),
         ("d", "Fixed mode: one scene, as you set it, for every song. "

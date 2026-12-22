@@ -440,20 +440,20 @@ async def test_visuals_know_the_line(monkeypatch):
 
 # ── A stage for each album ─────────────────────────────────────
 @pytest.mark.parametrize("artist, album, title, stage", [
-    ("Arctic Monkeys", "Tranquility Base Hotel & Casino", "Star Treatment", "the lounge"),
-    ("Arctic Monkeys", "Tranquility Base Hotel + Casino", "Anything", "the lounge"),
-    ("Arctic Monkeys", "Live at the Royal Albert Hall", "Four Out Of Five - Live", "the lounge"),
-    ("Arctic Monkeys", "", "The World’s First Ever Monster Truck Front Flip", "the lounge"),
-    ("Arctic Monkeys", "AM", "Do I Wanna Know?", "the wave"),
-    ("Arctic Monkeys", "Whatever People Say I Am, That's What I'm Not", "Mardy Bum", "the club"),
-    ("Arctic Monkeys", "Live at the Apollo", "Perhaps Vampires Is A Bit Strong But… (Live)", "the club"),
-    ("Arctic Monkeys", "The Car", "Body Paint", "the car park"),
-    ("The Strokes", "Is This It", "Last Nite", "the cellar"),
-    ("The Strokes", "The Singles - Volume 01", "12:51", "the room"),
-    ("The Strokes", "Comedown Machine", "80's Comedown Machine", "the tape"),
-    ("The Strokes", "Reality Awaits", "Going Shopping", "the prairie"),
-    ("The Last Shadow Puppets", "The Age Of The Understatement", "Calm Like You", "the square"),
-    ("The Last Shadow Puppets, Somebody", "Everything You've Come To Expect (Deluxe Edition)", "Aviation", "the riviera"),
+    ("Arctic Monkeys", "Tranquility Base Hotel & Casino", "Star Treatment", "on tour 2018"),
+    ("Arctic Monkeys", "Tranquility Base Hotel + Casino", "Anything", "on tour 2018"),
+    ("Arctic Monkeys", "Live at the Royal Albert Hall", "Four Out Of Five - Live", "on tour 2018"),
+    ("Arctic Monkeys", "", "The World’s First Ever Monster Truck Front Flip", "on tour 2018"),
+    ("Arctic Monkeys", "AM", "Do I Wanna Know?", "glastonbury 2013"),
+    ("Arctic Monkeys", "Whatever People Say I Am, That's What I'm Not", "Mardy Bum", "reading 2006"),
+    ("Arctic Monkeys", "Live at the Apollo", "Perhaps Vampires Is A Bit Strong But… (Live)", "reading 2006"),
+    ("Arctic Monkeys", "The Car", "Body Paint", "emirates 2023"),
+    ("The Strokes", "Is This It", "Last Nite", "mtv 2002"),
+    ("The Strokes", "The Singles - Volume 01", "12:51", "new york 2003"),
+    ("The Strokes", "Comedown Machine", "80's Comedown Machine", "governors ball 2014"),
+    ("The Strokes", "Reality Awaits", "Going Shopping", "on tour 2026"),
+    ("The Last Shadow Puppets", "The Age Of The Understatement", "Calm Like You", "liverpool 2008"),
+    ("The Last Shadow Puppets, Somebody", "Everything You've Come To Expect (Deluxe Edition)", "Aviation", "alexandra palace 2016"),
     ("Arctic Monkeys", "HELP(2)", "Opening Night", None),
     ("Somebody", "AM", "Science Fiction", None),
     ("The Strokes", "", "", None),
@@ -479,7 +479,7 @@ def test_every_stage_paints(gig):
     for i in range(12):                                   # any sound, at any time
         a = rng.random(9)
         loud = gig.paint(Pose(time=i * 37.7, sway=a[0], kick=a[1], snare=a[2], hat=a[3], sing=i % 2 == 0, keys=a[4], strum=a[5],
-                              pluck=a[6], chord=i, level=a[7], bass=a[8], energy=i / 11, beats=i * 5, lit=i % 3 > 0, light=i / 11,
+                              pluck=a[6], chord=i, level=a[7], bass=a[8], energy=i / 11, beats=i * 5, lit=i % 3 > 0,
                               bands=rng.random(32), wave=rng.uniform(-1, 1, 256)))
     assert (np.asarray(loud) != np.asarray(quiet)).mean() > 0.02
     assert all(0 <= x <= 320 and 0 <= y <= 180 for x, y in gig.shots.values())
@@ -550,8 +550,8 @@ def test_band_follows_the_music():
 def test_another_album_another_stage():
     scene, w = visuals.Band(), World(knobs=visuals.defaults("band"), artist="The Strokes", album="Angles", title="Games")
     scene.frame(w, 48, 183, 2, 1, 0.1)
-    assert scene.gig.name == "the angles" and scene.label(w) == "band: the angles"
+    assert scene.gig.name == "paleo 2011" and scene.label(w) == "band: paleo 2011"
     scene.shot = "drums"
     w.album, w.title = "Room On Fire", "Reptilia"
     scene.frame(w, 48, 183, 2, 1, 0.01)
-    assert scene.gig.name == "the room" and scene.shot == "room"
+    assert scene.gig.name == "new york 2003" and scene.shot == "room"

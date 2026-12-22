@@ -74,7 +74,8 @@ the cover; the song is the seed, and every section of it changes the currents.
 A scene can be only for some songs (`Scene.fits`, `special`): it is in the rotation with them and does not exist
 with the rest. In the fixed mode choosing it is remembered apart (`visual_special`), so other songs keep their
 scene. `band` is one: `gigs.py` has a stage for each album (`find()` says which one a song gets, by album or by title),
-a function that paints a 320x180 picture from a `Pose`, with the musicians and lights of `band.py`. The scene moves the
+a function that paints a 320x180 picture from a `Pose`, with the musicians of `band.py` and the lights of `lights.py`,
+after a real show of that time. The colors change every `LOOK` kicks. The scene moves the
 pose with the sound and cuts a camera between the members, so that small panes show one of them well and not all badly.
 A new album is one more function with `@gig(...)`.
 
