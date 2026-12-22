@@ -6,6 +6,7 @@ which letter goes in each cell). `ink()` turns that into characters.
 
 import math
 import random
+import re
 import zlib
 from dataclasses import dataclass, field
 
@@ -13,7 +14,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 from rich.cells import cell_len
 
-from spot import palette
+from spot import lounge, palette
 from spot.big import FONTS
 from spot.cover import ASCII_RAMP
 from spot.sound import BANDS, Sound
@@ -47,6 +48,8 @@ def defaults(scene: str = "") -> dict:
 def roll(names: list[str], now: str) -> tuple[str, dict]:
     """Random mode: another scene, with its ink and mirror."""
     scene = random.choice([n for n in names if n != now] or names)
+    if scene == "lounge":              # a drawing: only blocks show it well, and a mirror cuts it
+        return scene, {"mirror": 0, "ink": INKS.index("blocks")}
     ink_ = defaults(scene)["ink"] if scene == "page" else random.randrange(len(INKS))    # page: see defaults
     return scene, {"mirror": random.choices([0, 2, 1], [55, 30, 15])[0], "ink": ink_}
 
@@ -116,6 +119,8 @@ class World:
     active: int = -1                # the line being sung
     sung: float = 0.0               # how much of it
     title: str = ""
+    artist: str = ""
+    album: str = ""
     playing: bool = True
     position: float = 0.0           # seconds into the song
 
@@ -153,6 +158,7 @@ class Flow:
 
 class Scene:
     name = ""
+    special = False                    # only for some songs: see fits()
     shade = 0.10                       # how much light goes behind the characters
 
     def __init__(self) -> None:
@@ -167,6 +173,11 @@ class Scene:
         self.hit_kick = self.hit_snare = False
         self.hue = 0.0
         self.caption = ""              # plain text to show over it
+
+    @classmethod
+    def fits(cls, w: World) -> bool:
+        """Some scenes are only for some songs."""
+        return True
 
     def frame(self, w: World, rows: int, cols: int, down: int, across: int, dt: float) -> np.ndarray:
         shape = (rows * down, cols * across)
@@ -571,7 +582,103 @@ class Page(Scene):
         return np.clip(out, 0, 1)
 
 
-SCENES = [Words, Cover, Currents, Page]
+class Lounge(Scene):
+    """A band plays the song in a hotel lounge on the moon: only for the album it comes from.
+    Everybody follows the live sound, and a camera cuts from one to another."""
+    name = "lounge"
+    special = True
+    FPS = 20                           # pixel art moves in steps (and the rest of spot needs the time)
+    ARTIST, ALBUM = "arctic monkeys", "tranquility base hotel"
+    # also when they come from a single, a live album or a compilation
+    TITLES = {"star treatment", "one point perspective", "american sports", "tranquility base hotel & casino",
+              "tranquility base hotel + casino", "golden trunks", "four out of five",
+              "the world's first ever monster truck front flip", "science fiction", "she looks like fun", "batphone",
+              "the ultracheese", "anyways"}
+    # name -> the middle of the shot
+    SHOTS = {"room": (160, 80), "singer": (72, 112), "drums": (160, 96), "guitars": (232, 116), "window": (200, 62)}
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.pose = lounge.Pose()
+        self.shot, self.since, self.length = "room", 0.0, 7.0
+        self.wait = 0.0
+        self.picture: Image.Image | None = None
+        self.section = 0
+        self.dark = 0.0                # the sign is off for this long
+
+    @classmethod
+    def fits(cls, w: World) -> bool:
+        if cls.ARTIST not in w.artist.casefold():
+            return False
+        title = re.split(r" - | \(", w.title.casefold().replace("’", "'"))[0].strip()
+        return cls.ALBUM in w.album.casefold() or title in cls.TITLES
+
+    def _cut(self, w: World, dt: float) -> None:
+        """Another shot, on a hit, when this one has lasted enough or the music changes."""
+        s, chaos = w.sound, w.knobs["chaos"]
+        self.since += dt * chaos * w.playing
+        changed, self.section = s.section != self.section, s.section
+        if not (changed and self.since > 2 or self.since > self.length and (self.hit_kick or self.since > self.length + 2)):
+            return
+        odds = {"room": 2 + 4 * s.drop, "singer": 4 if w.line else 2, "drums": 1 + 2 * s.energy, "guitars": 2,
+                "window": 0.4 + 1.5 * s.calm}
+        odds.pop(self.shot)
+        names = list(odds)
+        p = np.array([odds[n] for n in names])
+        self.shot = names[int(self.rng.choice(len(names), p=p / p.sum()))]
+        self.since, self.length = 0.0, float(self.rng.uniform(5, 10))
+
+    def _act(self, w: World, dt: float) -> None:
+        s, k, p = w.sound, w.knobs, self.pose
+        punch = k["punch"]
+        if self.hit_kick:
+            p.beats += 1
+        if self.hit_kick and s.kicks % 4 == 0:
+            p.chord += 1
+        if w.playing:
+            p.time += dt * k["speed"]
+            p.sway += dt * k["speed"] * (s.bpm or 90) / 60 / 4       # there and back in a bar
+        p.kick, p.snare, p.hat = (min(1.0, v * punch) for v in (s.kick, s.snare, s.hat))
+        p.keys, p.level, p.bass = s.mid, s.level, s.bass
+        p.strum = 0.5 + 0.5 * math.sin(p.time * 9) * min(1.0, s.mid * 1.5)
+        p.pluck = s.bass
+        words = bool(w.line.strip()) and w.sung < 0.95 and w.playing
+        p.sing = words and math.sin(w.position * 17) + math.sin(w.position * 7.3) > -0.4
+        if s.drop > 0.95:
+            self.dark = 0.5
+        self.dark = max(0.0, self.dark - dt)
+        p.lit = not self.dark or int(self.dark * 16) % 2 == 0
+        p.light = 0.45 + 0.25 * s.energy + 0.3 * p.kick
+        p.glow = k["glow"] / KNOBS["glow"][1]
+
+    def _view(self, h: int, c: int) -> tuple[int, int, int, int]:
+        """What the camera sees. Close shots are cut so that a pixel of the drawing is whole pixels here."""
+        seen = max(h, round(c / self.aspect))            # ascii cells are twice as tall
+        most = min(lounge.H, lounge.W / self.aspect)
+        tall = most if self.shot == "room" else min(most, max(56, seen / max(1, round(seen / 90))))
+        wide = min(lounge.W, max(1, round(tall * self.aspect)))
+        tall = max(1, round(tall))
+        x, y = self.SHOTS[self.shot]
+        x += round(6 * math.sin(self.pose.time * 0.25))              # it drifts
+        if self.shot == "room" and wide < 200:           # a narrow pane: look from side to side
+            x = 160 + round((160 - wide / 2) * math.sin(self.pose.time * 0.3))
+        left = min(lounge.W - wide, max(0, x - wide // 2))
+        top = min(lounge.H - tall, max(0, y - tall // 2))
+        return left, top, left + wide, top + tall
+
+    def draw(self, w: World, dt: float) -> np.ndarray:
+        self._cut(w, dt)
+        self._act(w, dt)
+        self.wait -= dt
+        if self.picture is None or self.wait <= 0:
+            self.wait = max(0.0, self.wait + 1 / self.FPS)
+            self.picture = lounge.paint(self.pose)
+        h, c = self.shape
+        seen = self.picture.resize((c, h), Image.BOX, box=self._view(h, c))
+        return np.asarray(seen, np.float32) / 255
+
+
+SCENES = [Words, Cover, Currents, Page, Lounge]
 
 
 # ── Characters ─────────────────────────────────────────────────

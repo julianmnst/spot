@@ -1,6 +1,10 @@
 """What changed in every version, newest first. Shown with w; a test checks the newest is __version__."""
 
 CHANGES = [
+    ("0.9.0", "2026-12-22", [
+        "Visuals: songs from Arctic Monkeys' Tranquility Base Hotel & Casino get one more scene, lounge: "
+        "a pixel-art band that plays them live on the moon. Choose it with the arrows; random mode can pick it too",
+    ]),
     ("0.8.2", "2026-12-17", [
         "spot shares the colors on screen (colors.json in its state folder), so a status bar can take the album's colors too",
     ]),

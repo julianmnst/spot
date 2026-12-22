@@ -25,6 +25,7 @@ DEFAULTS = {
     # Visuals (x): the scene, and the knobs of each that were changed
     "visual": "words",
     "visual_random": False,
+    "visual_special": False,
     # The version whose news were shown (w shows them again)
     "seen_version": "",
 }
@@ -41,6 +42,7 @@ HEADER = """# spot settings
 # visual_random: true | false (every song, another scene, ink and mirror; d in the visuals)
 # visual: words | cover | currents | page (press x in spot; visual_words and so on
 #   are what was changed in each with e)
+# visual_special: true | false (songs with a scene of their own, like lounge, show it instead)
 """
 
 

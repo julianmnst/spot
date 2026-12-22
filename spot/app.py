@@ -450,6 +450,7 @@ class SpotApp(App):
         stage = self.query_one(Stage)
         stage.set_look(self.np.image, self.np.pal, self.cover_colors)
         w.playing, w.title = state.playing, clean(state.title)
+        w.artist, w.album = ", ".join(state.artists), state.album
         w.seed = visuals.seed_of(state.key)
         if self._lines_from is not words.synced:
             self._lines_from = words.synced

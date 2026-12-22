@@ -49,7 +49,7 @@ SECTIONS: list[tuple[str, list[tuple[str, str, str]]]] = [
         ("m", "Small covers in lists: some, all or none", "m"),
     ]),
     ("In the visuals", [
-        ("← →", "Scene: words, cover, currents, page", "left right"),
+        ("← →", "Scene: words, cover, currents, page (and lounge, a band on the moon, for Tranquility Base Hotel & Casino)", "left right"),
         ("e", "Knobs: open or close them", "e"),
         ("↑ ↓  ← →", "With the knobs open: choose one, and change it", "up down left right"),
         ("d", "Fixed mode: one scene, as you set it, for every song. "

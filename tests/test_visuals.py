@@ -434,3 +434,79 @@ async def test_visuals_know_the_line(monkeypatch):
         app.np.state.set_position(2.0)
         app.fill_world(w)
         assert w.line == "first"
+
+
+# ── A scene for one album ──────────────────────────────────────
+@pytest.mark.parametrize("artist, album, title, yes", [
+    ("Arctic Monkeys", "Tranquility Base Hotel & Casino", "Star Treatment", True),
+    ("Arctic Monkeys", "Tranquility Base Hotel + Casino", "Anything", True),
+    ("Arctic Monkeys", "Live at the Royal Albert Hall", "Four Out Of Five - Live", True),
+    ("Arctic Monkeys", "", "The World’s First Ever Monster Truck Front Flip", True),
+    ("Arctic Monkeys", "AM", "Do I Wanna Know?", False),
+    ("Somebody", "Science Fiction", "Science Fiction", False),
+    ("", "", "", False),
+])
+def test_which_songs_have_the_lounge(artist, album, title, yes):
+    assert visuals.Lounge.fits(World(artist=artist, album=album, title=title)) is yes
+
+
+def test_lounge_is_only_offered_with_its_songs():
+    stage = Stage(Deaf())
+    names = [s.name for s in stage.scenes]
+    w = stage.world
+
+    def play_song(own):
+        w.artist, w.album = ("Arctic Monkeys", "Tranquility Base Hotel & Casino") if own else ("Other", "Other")
+        w.title, w.seed = ("Batphone", 5) if own else ("Song", 6)
+        stage.settle()
+
+    def around():
+        seen = set()
+        for _ in names:
+            stage.action_move(1)
+            seen.add(stage.scene.name)
+        return seen
+
+    play_song(False)
+    assert around() == set(names) - {"lounge"}
+    stage.load({"visual": "cover"})
+    play_song(True)
+    assert stage.scene.name == "cover"                    # possible, not forced
+    while stage.scene.name != "lounge":
+        stage.action_move(1)
+    saved = stage.saved()
+    assert saved["visual_special"] is True and saved["visual"] != "lounge"
+    play_song(False)
+    assert stage.scene.name == saved["visual"]
+    again = Stage(Deaf())
+    again.load(saved)
+    again.world = w
+    play_song(True)
+    again.settle()
+    assert stage.scene.name == again.scene.name == "lounge"
+    stage.action_move(1)                                  # left by choice
+    assert stage.scene.name != "lounge" and not stage.special
+    stage.action_mode()
+    picked = set()
+    for _ in range(80):
+        stage.roll()
+        picked.add(stage.scene.name)
+    assert picked == set(names)
+    play_song(False)
+    assert stage.scene.name != "lounge"
+
+
+def test_lounge_follows_the_music():
+    scene, w = visuals.Lounge(), World(knobs=visuals.defaults("lounge"), playing=False)
+    still = scene.frame(w, 48, 183, 2, 1, 0.1).copy()
+    assert still.std() > 0.05
+    assert np.array_equal(still, scene.frame(w, 48, 183, 2, 1, 0.1))
+    w.playing = True
+    w.sound.kick, w.sound.kicks = 1.0, 1
+    assert np.abs(scene.frame(w, 48, 183, 2, 1, 0.1) - still).max() > 0.2
+    shots = set()
+    for i in range(600):
+        w.sound.kicks += 1
+        scene.frame(w, 10, 40, 2, 1, 0.2)
+        shots.add(scene.shot)
+    assert shots == set(visuals.Lounge.SHOTS)

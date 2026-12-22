@@ -71,6 +71,11 @@ own recent peak, so the volume does not matter) -> a scene of `visuals.py` (ligh
 (characters) -> `stage.py` (the pane, 30 fps, knobs). Live: no sound is recorded or stored. Colors come from
 the cover; the song is the seed, and every section of it changes the currents.
 
+A scene can be only for some songs (`Scene.fits`, `special`): it is in the rotation with them and does not exist
+with the rest. In the fixed mode choosing it is remembered apart (`visual_special`), so other songs keep their
+scene. `lounge` is the first: `lounge.py` paints a 320x180 picture from a `Pose`, and the scene moves the pose with
+the sound and cuts a camera between the members, so that small panes show one of them well and not all of them badly.
+
 `y` (a menu, `sharing.py`) for a video of the player: `reel.py` draws the same scene again on a 54x48 grid (the story's shape) for 15 s,
 keeping only characters and colors, the song's position (the card's time and lyrics follow it) and the
 sound the listener hears; then, in a thread, cells become pixels and the card goes on top, encoded

@@ -108,7 +108,7 @@ quit. Quitting with `q`, or closing the terminal, pauses the music.
 | `c` | Next cover style |
 | `v` | Lyrics mode: the player and big synced lyrics |
 | `b` | Letters of lyrics mode: twice the size or normal |
-| `x` | Visuals, as a pane (wide windows: tracks and queue on the left, then the player, the visuals and the lyrics): pictures made live from the sound, the cover and the lyrics. `←`/`→` scene (words, cover, currents, page), `e` knobs, `d` fixed or random mode (random: every song, another scene, ink and mirror), `z` shuffle, `Backspace` reset, `Esc` leave |
+| `x` | Visuals, as a pane (wide windows: tracks and queue on the left, then the player, the visuals and the lyrics): pictures made live from the sound, the cover and the lyrics. `←`/`→` scene (words, cover, currents, page; and lounge, a pixel-art band on the moon, with the songs of *Tranquility Base Hotel & Casino*), `e` knobs, `d` fixed or random mode (random: every song, another scene, ink and mirror), `z` shuffle, `Backspace` reset, `Esc` leave |
 | `t` | Take the colors of the app from the cover, or from the theme |
 | `m` | Miniature covers: albums, artists and playlists / tracks too / off |
 | `y` | Share, from a short menu: an image or a video of the player (1080x1920, for stories), with or without the lyrics, or of the whole window. Videos have the sound and last 20 s, 15 s, or until `y` is pressed again (at most 60 s); the time and lyrics move on in them. The visuals go behind the player in videos, and in images while they are showing. Saved in `Pictures/spot` and copied (videos as a file, on Windows) |

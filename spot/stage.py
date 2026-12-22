@@ -44,6 +44,7 @@ class Stage(Widget, can_focus=True):
         self.random = False                    # every song, another scene, ink and mirror
         self.luck: dict = {}                   # ink and mirror, in random mode
         self.fixed = 0                         # the scene of the fixed mode
+        self.special = False                   # songs with a scene of their own get it, in the fixed mode
         self.song: int | None = None           # what they were picked for
         self.panel = False
         self.chosen = 0
@@ -70,11 +71,12 @@ class Stage(Widget, can_focus=True):
     # ── Settings ───────────────────────────────────────────────
     def load(self, saved: dict) -> None:
         names = [s.name for s in self.scenes]
-        if saved.get("visual") in names:
+        if saved.get("visual") in [s.name for s in self.scenes if not s.special]:
             self.fixed = names.index(saved["visual"])
+        self.special = saved.get("visual_special") is True
         was, self.random = self.random, saved.get("visual_random") is True
         if not self.random:
-            self.index = self.fixed
+            self.index = self.home()
         elif not was:
             self.song = None                   # the next frame picks
         for name in names:
@@ -82,6 +84,7 @@ class Stage(Widget, can_focus=True):
 
     def saved(self) -> dict:
         return {"visual": self.scenes[self.fixed].name, "visual_random": self.random,
+                "visual_special": self.special,
                 **{f"visual_{n}": visuals.dump(k, n) for n, k in self.knobs.items()}}
 
     def effective(self) -> dict:
@@ -89,10 +92,37 @@ class Stage(Widget, can_focus=True):
         knobs = self.knobs[self.scene.name]
         return {**knobs, **self.luck} if self.random else knobs
 
+    def fitting(self) -> list[int]:
+        """The scenes this song can have."""
+        return [i for i, s in enumerate(self.scenes) if s.fits(self.world)]
+
+    def home(self) -> int:
+        """The scene of the fixed mode, for this song."""
+        own = [i for i in self.fitting() if self.scenes[i].special]
+        return own[0] if own and self.special else self.fixed
+
+    def keep(self) -> None:
+        """The scene showing is the one of the fixed mode from now on."""
+        if self.scene.special:
+            self.special = True
+        else:
+            self.fixed = self.index
+            if any(self.scenes[i].special for i in self.fitting()):
+                self.special = False           # it was there to choose, and it was not
+
     def roll(self) -> None:
-        names = [s.name for s in self.scenes]
+        names = [self.scenes[i].name for i in self.fitting()]
         name, self.luck = visuals.roll(names, self.scene.name)
-        self.index = names.index(name)
+        self.index = [s.name for s in self.scenes].index(name)
+
+    def settle(self) -> None:
+        """Another song may need another scene."""
+        w = self.world
+        if not self.random:
+            self.index = self.home()
+        elif self.song is None or w.title and w.seed != self.song:
+            self.song = w.seed if w.title else 0
+            self.roll()
 
     # ── Running ────────────────────────────────────────────────
     def play(self) -> None:
@@ -127,6 +157,7 @@ class Stage(Widget, can_focus=True):
         """The visuals in the shape of a story, already going. Recorded unless seconds is 0."""
         w = self.world
         self.refresh_world(w)
+        self.settle()
         w.knobs = self.effective()
         r = reel.Story(self.scene, w, self.background, seconds)
         if seconds != 0:
@@ -167,9 +198,7 @@ class Stage(Widget, can_focus=True):
         if self.reel is not None:
             self.reel.sound.append(heard)
         w.sound = self.analyzer.feed(heard, dt)
-        if self.random and (self.song is None or w.title and w.seed != self.song):
-            self.song = w.seed if w.title else 0
-            self.roll()
+        self.settle()
         if self.listener.problem and not self.told:
             self.told = True
             self.say(self.listener.problem, 10)
@@ -288,9 +317,10 @@ class Stage(Widget, can_focus=True):
             lucky = self.random and name in self.luck        # only until the next song
             visuals.nudge(self.luck if lucky else self.knobs[self.scene.name], name, step)
         else:
-            self.index = (self.index + step) % len(self.scenes)
+            there = self.fitting()
+            self.index = there[(there.index(self.index) + step) % len(there)] if self.index in there else self.home()
             if not self.random:
-                self.fixed = self.index
+                self.keep()
             self.say(self.scene.name)
         self.changed()
 
@@ -306,11 +336,11 @@ class Stage(Widget, can_focus=True):
     def action_mode(self) -> None:
         self.random = not self.random
         if self.random:
-            self.fixed, self.song = self.index, self.world.seed
+            self.song = self.world.seed
             self.roll()
             self.say("random: every song, another scene, ink and mirror", 4)
         else:
-            self.index = self.fixed
+            self.index = self.home()
             self.say(f"fixed: {self.scene.name}, as you left it, for every song", 4)
         self.changed()
 
